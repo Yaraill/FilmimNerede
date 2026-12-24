@@ -539,6 +539,20 @@ function toggleRateMenu(id) {
     if (menu) menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
 }
 
+// Kart ızgaralarını yeniden çizmeden puan rozetlerini günceller; her kart kendi medya türünün puanını okur.
+function syncProfileUserRatingBadges(safeId) {
+    const savedRatings = getMovieRatingsSnapshot();
+    const cards = document.querySelectorAll(
+        `#watchlist-grid .movie-card[data-media-id="${safeId}"], #recently-viewed-grid .movie-card[data-media-id="${safeId}"]`
+    );
+    cards.forEach(card => {
+        card.querySelector('.card-user-rating')?.remove();
+        const userRating = getUserRatingForMedia(savedRatings, safeId, card.dataset.mediaType);
+        card.querySelector('.movie-poster')
+            ?.insertAdjacentHTML('afterend', buildCardUserRatingHtml(userRating));
+    });
+}
+
 function saveRating(id, rating, mediaType = null) {
     const safeId = normalizeTmdbId(id);
     const safeRating = normalizeUserRating(rating);
@@ -602,6 +616,7 @@ function saveRating(id, rating, mediaType = null) {
     if (isProfileActive) {
         refreshProfileWatchStats(lastProfileRouteContext);
         renderProfileCollectionSection('rated', lastProfileRouteContext);
+        syncProfileUserRatingBadges(safeId);
     }
 
     if (typeof loadSmartRecommendations === 'function') {
@@ -687,6 +702,7 @@ function removeRating(id, mediaType = null) {
     if (isProfileActive) {
         refreshProfileWatchStats(lastProfileRouteContext);
         renderProfileCollectionSection('rated', lastProfileRouteContext);
+        syncProfileUserRatingBadges(safeId);
     }
 
     if (typeof loadSmartRecommendations === 'function') {

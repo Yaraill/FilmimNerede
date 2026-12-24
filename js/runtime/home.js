@@ -3345,7 +3345,7 @@ async function loadSmartRecommendations(
                     if (smartRecommendationsInFlight?.promise === startedPromise) {
                         smartRecommendationsInFlight = null;
                     }
-                });
+                }).catch(() => {}); // Hata, aşağıdaki await üzerinden catch bloğunda ele alınır.
 
                 fetchPromise = startedPromise;
             }

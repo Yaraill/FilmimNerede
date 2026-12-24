@@ -117,6 +117,7 @@ function loadHomeProfileVm(fetchImpl) {
 async function runUnitTests() {
     let recRequests = [];
     let failNext = false;
+    let networkDown = false;
     let deferredBySeed = new Map();
 
     const { runtime, storage, listEl } = loadHomeProfileVm(async (url, opts = {}) => {
@@ -138,6 +139,7 @@ async function runUnitTests() {
                 err.name = 'AbortError';
                 throw err;
             }
+            if (networkDown) throw new TypeError('Failed to fetch');
             if (failNext) {
                 return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
             }
@@ -253,6 +255,46 @@ async function runUnitTests() {
     });
     await runtime.loadSmartRecommendations();
     assert.equal(recRequests.length, 5, 'writeProfileBackupData must clear smart recommendation cache');
+
+    // 9. Network failure and mid-flight abort must reach the catch block without an unhandled rejection
+    const unhandledRejections = [];
+    const onUnhandledRejection = reason => unhandledRejections.push(String(reason));
+    const loggedErrors = [];
+    const originalConsole = runtime.console;
+    process.on('unhandledRejection', onUnhandledRejection);
+    runtime.console = { ...console, error: (...args) => loggedErrors.push(args.map(String).join(' ')) };
+    try {
+        runtime.clearSmartRecommendationsCache();
+        networkDown = true;
+        await runtime.loadSmartRecommendations();
+        networkDown = false;
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(loggedErrors.length, 1, 'Network failure must still reach the existing catch block');
+        assert.match(loggedErrors[0], /Smart Recommendation error.*Failed to fetch/);
+        assert.deepEqual(unhandledRejections, [], 'Network failure must not cause an unhandled rejection');
+
+        runtime.clearSmartRecommendationsCache();
+        recRequests = [];
+        let releaseAborted;
+        deferredBySeed.set(201, { promise: new Promise(resolve => { releaseAborted = resolve; }) });
+        const midFlightController = new AbortController();
+        const abortedLoad = runtime.loadSmartRecommendations({ signal: midFlightController.signal });
+        // Route-scoped calls wait for the deferred home stage before fetching
+        for (let i = 0; i < 150 && recRequests.length === 0; i++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        assert.ok(recRequests.length > 0, 'Mid-flight abort scenario must start fetching first');
+        midFlightController.abort();
+        releaseAborted();
+        await abortedLoad;
+        deferredBySeed.clear();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(loggedErrors.length, 1, 'Aborted fetch must stay silent');
+        assert.deepEqual(unhandledRejections, [], 'Aborted fetch must not cause an unhandled rejection');
+    } finally {
+        runtime.console = originalConsole;
+        process.off('unhandledRejection', onUnhandledRejection);
+    }
 }
 
 function serveRepository(cspHeader, recRequests) {
@@ -485,6 +527,70 @@ async function runBrowserTests() {
         const callCountRemove = await page.evaluate(() => window.__smartRecCallCount);
         assert.equal(callCountRemove, 1, 'removeRating on #profile-smart-recs must invoke loadSmartRecommendations once');
         assert.equal(recRequests.length, 5, 'removeRating on #profile-smart-recs must send at most 5 /recommendations requests (not 10)');
+
+        // Rating changes on #profile update Watchlist / Recently Viewed badges in place, per media type
+        await page.click('#tab-profile-watchlist');
+        await page.waitForSelector('#profile-watchlist.active-tab');
+        await page.evaluate(() => {
+            const items = [
+                { id: 777, media_type: 'movie', title: 'Rozet Filmi', poster_path: '/b1.jpg', vote_average: 7.5 },
+                { id: 777, media_type: 'tv', name: 'Rozet Dizisi', poster_path: '/b2.jpg', vote_average: 7.8 }
+            ];
+            items.forEach(item => setCachedMedia(item, item.media_type));
+            safeWriteStorage('watchlist', items);
+            safeWriteStorage('recentlyViewed', items);
+            safeWriteStorage('movieRatings', { ...safeReadStorage('movieRatings', {}), 'tv:777': 4 });
+            renderProfileCollectionSection('watchlist');
+            renderRecentlyViewed();
+            window.__badgeGridNodes = ['watchlist-grid', 'recently-viewed-grid']
+                .map(gridId => document.getElementById(gridId).firstElementChild);
+        });
+        const readBadges = () => page.evaluate(() => {
+            const describe = card => {
+                const wrap = card.querySelector('.movie-poster-wrap');
+                return {
+                    order: [...wrap.children].map(el => el.classList[0]),
+                    badge: wrap.querySelector('.card-user-rating')?.outerHTML ?? null
+                };
+            };
+            const result = { text: {}, matchesFreshCard: true };
+            for (const gridId of ['watchlist-grid', 'recently-viewed-grid']) {
+                for (const type of ['movie', 'tv']) {
+                    const card = document.querySelector(`#${gridId} .movie-card[data-media-id="777"][data-media-type="${type}"]`);
+                    const fresh = document.createElement('template');
+                    fresh.innerHTML = createMovieCard(getCachedMedia(777, type), type, '');
+                    result.text[`${gridId}:${type}`] = [...card.querySelectorAll('.card-user-rating')]
+                        .map(el => el.textContent.trim()).join('|');
+                    if (JSON.stringify(describe(card)) !== JSON.stringify(describe(fresh.content))) {
+                        result.matchesFreshCard = false;
+                    }
+                }
+            }
+            result.sameNodes = ['watchlist-grid', 'recently-viewed-grid']
+                .every((gridId, idx) => document.getElementById(gridId).firstElementChild === window.__badgeGridNodes[idx]);
+            return result;
+        });
+        const expectBadges = async (movieText, tvText, step) => {
+            assert.deepEqual(await readBadges(), {
+                text: {
+                    'watchlist-grid:movie': movieText,
+                    'watchlist-grid:tv': tvText,
+                    'recently-viewed-grid:movie': movieText,
+                    'recently-viewed-grid:tv': tvText
+                },
+                matchesFreshCard: true,
+                sameNodes: true
+            }, `Profile rating badges must be in sync ${step}`);
+        };
+        await expectBadges('', '4/10', 'before any rating change');
+        await page.evaluate(() => saveRating(777, 9, 'movie'));
+        await expectBadges('9/10', '4/10', 'after saveRating adds a movie rating');
+        await page.evaluate(() => saveRating(777, 7, 'movie'));
+        await expectBadges('7/10', '4/10', 'after saveRating changes the movie rating');
+        await page.evaluate(() => removeRating(777, 'movie'));
+        await expectBadges('', '4/10', 'after removeRating on the movie');
+        await page.evaluate(() => saveRating(777, 8, 'tv'));
+        await expectBadges('', '8/10', 'after saveRating changes the tv rating');
 
         assert.deepEqual(pageErrors, [], 'Browser page errors must remain empty');
         assert.deepEqual(await page.evaluate(() => window.__cspViolations), [], 'CSP violations must remain empty');
