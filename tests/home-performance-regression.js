@@ -798,6 +798,540 @@ async function runTest() {
             `Uncaught page errors:\n${pageErrors.join('\n')}`
         );
 
+        // -------------------------------------------------
+        // Home carousel visibility-gated rAF & route teardown
+        // -------------------------------------------------
+        const carouselPage =
+            await browser.newPage();
+
+        await carouselPage.setViewport({
+            width: 1280,
+            height: 900
+        });
+
+        const carouselPageErrors = [];
+
+        carouselPage.on(
+            'pageerror',
+            error => {
+                carouselPageErrors.push(
+                    String(error)
+                );
+            }
+        );
+
+        await carouselPage.setBypassServiceWorker(
+            true
+        );
+
+        await carouselPage.setRequestInterception(
+            true
+        );
+
+        carouselPage.on(
+            'request',
+            request => {
+                const url =
+                    toTmdbApiUrl(request.url());
+
+                const respondJson =
+                    body =>
+                        request.respond({
+                            status: 200,
+                            headers: {
+                                'Access-Control-Allow-Origin':
+                                    '*'
+                            },
+                            contentType:
+                                'application/json',
+                            body:
+                                JSON.stringify(
+                                    body
+                                )
+                        });
+
+                if (
+                    request.method() ===
+                    'OPTIONS'
+                ) {
+                    request.respond({
+                        status: 200,
+                        headers: {
+                            'Access-Control-Allow-Origin':
+                                '*',
+                            'Access-Control-Allow-Methods':
+                                'GET, POST, OPTIONS',
+                            'Access-Control-Allow-Headers':
+                                '*'
+                        }
+                    });
+
+                    return;
+                }
+
+                if (
+                    url.includes(
+                        'api.themoviedb.org'
+                    )
+                ) {
+                    if (
+                        url.includes(
+                            '/person/popular'
+                        )
+                    ) {
+                        const parsedUrl =
+                            new URL(url);
+
+                        const pageNumber =
+                            Number(
+                                parsedUrl
+                                    .searchParams
+                                    .get(
+                                        'page'
+                                    )
+                            ) || 1;
+
+                        const letters = [
+                            'Alpha',
+                            'Beta',
+                            'Gamma',
+                            'Delta',
+                            'Epsilon',
+                            'Zeta',
+                            'Eta',
+                            'Theta',
+                            'Iota',
+                            'Kappa'
+                        ];
+
+                        const results =
+                            letters.map(
+                                (label, index) => ({
+                                    id:
+                                        pageNumber *
+                                            100 +
+                                        index +
+                                        1,
+                                    name:
+                                        `Carousel Actor ${label}`,
+                                    adult: false,
+                                    known_for_department:
+                                        'Acting',
+                                    popularity:
+                                        100 - index,
+                                    profile_path:
+                                        '/actor.jpg',
+                                    known_for: [
+                                        {
+                                            id:
+                                                pageNumber *
+                                                    1000 +
+                                                index,
+                                            adult: false,
+                                            vote_count: 1000,
+                                            original_language:
+                                                'en'
+                                        }
+                                    ]
+                                })
+                            );
+
+                        respondJson({
+                            results
+                        }).catch(() => {});
+
+                        return;
+                    }
+
+                    const collectionMatch =
+                        url.match(
+                            /\/collection\/(\d+)/
+                        );
+
+                    if (collectionMatch) {
+                        const collectionId =
+                            Number(
+                                collectionMatch[1]
+                            );
+
+                        respondJson({
+                            id: collectionId,
+                            name:
+                                `Collection ${collectionId}`,
+                            backdrop_path: null,
+                            poster_path: null,
+                            parts: [
+                                {
+                                    id:
+                                        1000000 +
+                                        collectionId,
+                                    title:
+                                        `Movie ${collectionId}`,
+                                    poster_path: null,
+                                    backdrop_path: null,
+                                    overview: '',
+                                    release_date:
+                                        '2020-01-01',
+                                    vote_average: 7,
+                                    genre_ids: []
+                                }
+                            ]
+                        }).catch(() => {});
+
+                        return;
+                    }
+
+                    respondJson({
+                        results: [],
+                        genres: []
+                    }).catch(() => {});
+
+                    return;
+                }
+
+                if (
+                    url.startsWith(
+                        localOrigin
+                    )
+                ) {
+                    request.continue();
+
+                    return;
+                }
+
+                request
+                    .abort()
+                    .catch(() => {});
+            }
+        );
+
+        await carouselPage.evaluateOnNewDocument(() => {
+            const CAROUSEL_IDS = new Set([
+                'trending-actors-list',
+                'curated-collections-list'
+            ]);
+
+            let inTickDepth = 0;
+
+            const metrics = {
+                activeIntervals: new Set(),
+                pendingRafs: new Set(),
+                intervalCallbacks: 0,
+                rafCallbacks: 0,
+                scrollLeftWritesInTick: 0,
+                layoutReadsInTick: {
+                    offsetParent: 0,
+                    scrollWidth: 0,
+                    clientWidth: 0,
+                    scrollLeft: 0
+                }
+            };
+
+            window.__carouselMetrics = {
+                reset() {
+                    metrics.intervalCallbacks = 0;
+                    metrics.rafCallbacks = 0;
+                    metrics.scrollLeftWritesInTick = 0;
+                    metrics.layoutReadsInTick.offsetParent = 0;
+                    metrics.layoutReadsInTick.scrollWidth = 0;
+                    metrics.layoutReadsInTick.clientWidth = 0;
+                    metrics.layoutReadsInTick.scrollLeft = 0;
+                },
+                snapshot() {
+                    return {
+                        activeIntervalCount: metrics.activeIntervals.size,
+                        pendingRafCount: metrics.pendingRafs.size,
+                        intervalCallbacks: metrics.intervalCallbacks,
+                        rafCallbacks: metrics.rafCallbacks,
+                        scrollLeftWritesInTick: metrics.scrollLeftWritesInTick,
+                        layoutReadsInTick: { ...metrics.layoutReadsInTick }
+                    };
+                }
+            };
+
+            const origSetInterval = window.setInterval.bind(window);
+            const origClearInterval = window.clearInterval.bind(window);
+            const origRaf = window.requestAnimationFrame.bind(window);
+            const origCancelRaf = window.cancelAnimationFrame.bind(window);
+
+            window.setInterval = function (fn, delay, ...args) {
+                const wrapped = function (...cbArgs) {
+                    metrics.intervalCallbacks += 1;
+                    inTickDepth += 1;
+                    try {
+                        return typeof fn === 'function' ? fn.apply(this, cbArgs) : undefined;
+                    } finally {
+                        inTickDepth -= 1;
+                    }
+                };
+                const id = origSetInterval(wrapped, delay, ...args);
+                metrics.activeIntervals.add(id);
+                return id;
+            };
+
+            window.clearInterval = function (id) {
+                metrics.activeIntervals.delete(id);
+                return origClearInterval(id);
+            };
+
+            window.requestAnimationFrame = function (fn) {
+                let id = null;
+                id = origRaf(ts => {
+                    metrics.pendingRafs.delete(id);
+                    metrics.rafCallbacks += 1;
+                    inTickDepth += 1;
+                    try {
+                        return fn(ts);
+                    } finally {
+                        inTickDepth -= 1;
+                    }
+                });
+                metrics.pendingRafs.add(id);
+                return id;
+            };
+
+            window.cancelAnimationFrame = function (id) {
+                metrics.pendingRafs.delete(id);
+                return origCancelRaf(id);
+            };
+
+            const offsetParentDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
+            if (offsetParentDesc && offsetParentDesc.get) {
+                Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+                    configurable: true,
+                    get() {
+                        if (inTickDepth > 0 && CAROUSEL_IDS.has(this.id)) {
+                            metrics.layoutReadsInTick.offsetParent += 1;
+                        }
+                        return offsetParentDesc.get.call(this);
+                    }
+                });
+            }
+
+            ['scrollWidth', 'clientWidth'].forEach(prop => {
+                const desc = Object.getOwnPropertyDescriptor(Element.prototype, prop);
+                if (desc && desc.get) {
+                    Object.defineProperty(Element.prototype, prop, {
+                        configurable: true,
+                        get() {
+                            if (inTickDepth > 0 && CAROUSEL_IDS.has(this.id)) {
+                                metrics.layoutReadsInTick[prop] += 1;
+                            }
+                            return desc.get.call(this);
+                        }
+                    });
+                }
+            });
+
+            const scrollLeftDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft');
+            if (scrollLeftDesc && scrollLeftDesc.get && scrollLeftDesc.set) {
+                Object.defineProperty(Element.prototype, 'scrollLeft', {
+                    configurable: true,
+                    get() {
+                        if (inTickDepth > 0 && CAROUSEL_IDS.has(this.id)) {
+                            metrics.layoutReadsInTick.scrollLeft += 1;
+                        }
+                        return scrollLeftDesc.get.call(this);
+                    },
+                    set(value) {
+                        if (inTickDepth > 0 && CAROUSEL_IDS.has(this.id)) {
+                            metrics.scrollLeftWritesInTick += 1;
+                        }
+                        return scrollLeftDesc.set.call(this, value);
+                    }
+                });
+            }
+        });
+
+        await carouselPage.goto(
+            `${localOrigin}/`,
+            {
+                waitUntil: 'domcontentloaded',
+                timeout: 30000
+            }
+        );
+
+        await carouselPage.waitForFunction(
+            () =>
+                document.querySelectorAll('#trending-actors-list .story-item').length >= 10,
+            { timeout: 15000 }
+        );
+
+        const homeVisibleMetrics = await carouselPage.evaluate(async () => {
+            const actorsEl = document.getElementById('trending-actors-list');
+            actorsEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+            await new Promise(resolve => setTimeout(resolve, 120));
+
+            window.__carouselMetrics.reset();
+            const startScroll = actorsEl.scrollLeft;
+            await new Promise(resolve => setTimeout(resolve, 350));
+
+            return {
+                ...window.__carouselMetrics.snapshot(),
+                startScroll,
+                endScroll: actorsEl.scrollLeft
+            };
+        });
+
+        assert(
+            homeVisibleMetrics.intervalCallbacks === 0,
+            `Expected 0 setInterval callbacks on Home, got ${homeVisibleMetrics.intervalCallbacks}`
+        );
+
+        assert(
+            homeVisibleMetrics.rafCallbacks > 0,
+            `Expected active rAF callbacks on visible Home carousel, got ${homeVisibleMetrics.rafCallbacks}`
+        );
+
+        assert(
+            homeVisibleMetrics.scrollLeftWritesInTick > 0 &&
+                homeVisibleMetrics.endScroll > homeVisibleMetrics.startScroll,
+            `Expected visible Home carousel to advance scrollLeft (start=${homeVisibleMetrics.startScroll}, end=${homeVisibleMetrics.endScroll}, writes=${homeVisibleMetrics.scrollLeftWritesInTick})`
+        );
+
+        assert(
+            homeVisibleMetrics.layoutReadsInTick.offsetParent === 0 &&
+                homeVisibleMetrics.layoutReadsInTick.scrollWidth === 0 &&
+                homeVisibleMetrics.layoutReadsInTick.clientWidth === 0 &&
+                homeVisibleMetrics.layoutReadsInTick.scrollLeft === 0,
+            `Expected 0 per-tick layout reads on Home carousel, got ${JSON.stringify(homeVisibleMetrics.layoutReadsInTick)}`
+        );
+
+        // Verify visibility hidden pauses rAF and visible resumes it
+        const visibilityMetrics = await carouselPage.evaluate(async () => {
+            let mockedState = 'hidden';
+            Object.defineProperty(document, 'visibilityState', {
+                configurable: true,
+                get: () => mockedState
+            });
+            document.dispatchEvent(new Event('visibilitychange'));
+            await new Promise(resolve => setTimeout(resolve, 60));
+
+            window.__carouselMetrics.reset();
+            await new Promise(resolve => setTimeout(resolve, 250));
+            const hiddenSnapshot = window.__carouselMetrics.snapshot();
+
+            mockedState = 'visible';
+            document.dispatchEvent(new Event('visibilitychange'));
+            await new Promise(resolve => setTimeout(resolve, 250));
+            const resumedSnapshot = window.__carouselMetrics.snapshot();
+
+            delete document.visibilityState;
+            return { hiddenSnapshot, resumedSnapshot };
+        });
+
+        assert(
+            visibilityMetrics.hiddenSnapshot.rafCallbacks === 0 &&
+                visibilityMetrics.hiddenSnapshot.pendingRafCount === 0 &&
+                visibilityMetrics.hiddenSnapshot.intervalCallbacks === 0,
+            `Expected carousel rAF to pause when document is hidden, got ${JSON.stringify(visibilityMetrics.hiddenSnapshot)}`
+        );
+
+        assert(
+            visibilityMetrics.resumedSnapshot.rafCallbacks > 0,
+            `Expected carousel rAF to resume when document becomes visible, got ${JSON.stringify(visibilityMetrics.resumedSnapshot)}`
+        );
+
+        // Verify navigation from / to /profilim tears down all carousel work
+        const profileMetrics = await carouselPage.evaluate(async () => {
+            window.navigate('profile');
+            await new Promise(resolve => setTimeout(resolve, 80));
+            window.__carouselMetrics.reset();
+            await new Promise(resolve => setTimeout(resolve, 300));
+            return {
+                pathname: window.location.pathname,
+                ...window.__carouselMetrics.snapshot()
+            };
+        });
+
+        assert(
+            profileMetrics.pathname === '/profilim',
+            `Expected /profilim route, got ${profileMetrics.pathname}`
+        );
+
+        assert(
+            profileMetrics.intervalCallbacks === 0 &&
+                profileMetrics.rafCallbacks === 0 &&
+                profileMetrics.pendingRafCount === 0,
+            `Expected 0 active carousel timers/rAF on /profilim, got ${JSON.stringify(profileMetrics)}`
+        );
+
+        // Verify returning to / restarts carousels without duplicate loops or per-tick layout reads
+        const returnedHomeMetrics = await carouselPage.evaluate(async () => {
+            window.navigate('home');
+            await new Promise(resolve => setTimeout(resolve, 150));
+            const collectionsEl = document.getElementById('curated-collections-list');
+            collectionsEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+            const deadline = Date.now() + 5000;
+            while (
+                collectionsEl.querySelectorAll('.movie-card').length < 6 &&
+                Date.now() < deadline
+            ) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            await new Promise(resolve => setTimeout(resolve, 120));
+
+            window.__carouselMetrics.reset();
+            await new Promise(resolve => setTimeout(resolve, 300));
+            return {
+                pathname: window.location.pathname,
+                collectionCardCount: collectionsEl.querySelectorAll('.movie-card').length,
+                ...window.__carouselMetrics.snapshot()
+            };
+        });
+
+        assert(
+            returnedHomeMetrics.pathname === '/',
+            `Expected / route on return to Home, got ${returnedHomeMetrics.pathname}`
+        );
+
+        assert(
+            returnedHomeMetrics.rafCallbacks > 0 &&
+                returnedHomeMetrics.scrollLeftWritesInTick > 0 &&
+                returnedHomeMetrics.pendingRafCount <= 2,
+            `Expected Home carousel to restart cleanly without duplicate loops, got ${JSON.stringify(returnedHomeMetrics)}`
+        );
+
+        assert(
+            returnedHomeMetrics.layoutReadsInTick.offsetParent === 0 &&
+                returnedHomeMetrics.layoutReadsInTick.scrollWidth === 0 &&
+                returnedHomeMetrics.layoutReadsInTick.clientWidth === 0,
+            `Expected 0 per-tick layout reads after returning to Home, got ${JSON.stringify(returnedHomeMetrics.layoutReadsInTick)}`
+        );
+
+        // Verify navigation from / to /nerede-izlerim?q=test (search branch) tears down all carousel work
+        const searchMetrics = await carouselPage.evaluate(async () => {
+            window.navigate('/nerede-izlerim?q=test');
+            await new Promise(resolve => setTimeout(resolve, 80));
+            window.__carouselMetrics.reset();
+            await new Promise(resolve => setTimeout(resolve, 300));
+            return {
+                pathname: window.location.pathname,
+                search: window.location.search,
+                ...window.__carouselMetrics.snapshot()
+            };
+        });
+
+        assert(
+            searchMetrics.pathname === '/nerede-izlerim' &&
+                searchMetrics.search.includes('q=test'),
+            `Expected /nerede-izlerim?q=test route, got ${searchMetrics.pathname}${searchMetrics.search}`
+        );
+
+        assert(
+            searchMetrics.intervalCallbacks === 0 &&
+                searchMetrics.rafCallbacks === 0 &&
+                searchMetrics.pendingRafCount === 0,
+            `Expected 0 active carousel timers/rAF on /nerede-izlerim?q=test, got ${JSON.stringify(searchMetrics)}`
+        );
+
+        assert(
+            carouselPageErrors.length === 0,
+            `Uncaught page errors during carousel test:\n${carouselPageErrors.join('\n')}`
+        );
+
+        await carouselPage.close();
+
         console.log(
             '[PASS] Home performance regression tests passed'
         );
@@ -808,6 +1342,10 @@ async function runTest() {
 
         console.log(
             `[INFO] collection max concurrency: ${collectionMaxActive}`
+        );
+
+        console.log(
+            `[INFO] Home carousel rAF callbacks (350ms): ${homeVisibleMetrics.rafCallbacks}, layout reads in tick: 0, /profilim rAF: ${profileMetrics.rafCallbacks}, /nerede-izlerim?q=test rAF: ${searchMetrics.rafCallbacks}`
         );
     } finally {
         if (browser) {

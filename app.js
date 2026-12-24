@@ -452,6 +452,10 @@ function renderSection(tabId, routeContext = null) {
     if (tabId === 'home') tabId = 'now-playing';
     if (tabId === 'list') tabId = 'shared-list';
 
+    if (tabId !== 'now-playing' && typeof stopHomeAutoScroll === 'function') {
+        stopHomeAutoScroll();
+    }
+
     if (tabId !== 'platform') resetPlatformFilterControls();
     toggleSelectVisibility('providerFilter', false);
     

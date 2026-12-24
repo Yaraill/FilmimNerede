@@ -876,6 +876,10 @@ function handleRoute({ searchFilterChange = false } = {}) {
                     break;
                 }
 
+                if (typeof stopHomeAutoScroll === 'function') {
+                    stopHomeAutoScroll();
+                }
+
                 document
                     .querySelectorAll(
                         '.tab-content'
