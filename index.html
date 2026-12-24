@@ -78,7 +78,7 @@
     </style>
     <!-- Google Fonts: Modern ve okunaklı bir font (Inter) -->
     <!-- Kendi CSS dosyamız -->
-    <link rel="stylesheet" href="/style.css?v=82">
+    <link rel="stylesheet" href="/style.css?v=83">
     <!-- Font Awesome (İkonlar için) -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous"></noscript>
@@ -117,7 +117,7 @@
             <li><a href="/profilim" onclick="switchTab(event, 'profile')">Profilim</a></li>
             <li><a href="/oyunlar" onclick="switchTab(event, 'games')">Oyunlar 🎲</a></li>
             <li><a href="/imax" onclick="switchTab(event, 'imax')" class="imax-badge">IMAX</a></li>
-            <li><button type="button" onclick="toggleTheme()" id="themeToggleBtn" title="Açık Temaya Geç" aria-label="Açık Temaya Geç" aria-pressed="false" style="background:transparent; border:none; color:var(--text-color); font-size:1.2rem; cursor:pointer;"><i class="fas fa-sun" aria-hidden="true"></i></button></li>
+            <li><button type="button" class="theme-toggle-btn" onclick="toggleTheme()" id="themeToggleBtn" title="Açık Temaya Geç" aria-label="Açık Temaya Geç" aria-pressed="false"><i class="fas fa-sun" aria-hidden="true"></i></button></li>
         </ul>
     </nav>
 
@@ -976,7 +976,7 @@
     <!-- Footer (Alt Bilgi) -->
     <footer class="site-footer glass">
         <p>&copy; 2026 FilmimNerede - Geliştirici: Yaraill</p>
-        <p class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming provider data powered by JustWatch.</p>
+        <p class="tmdb-credit" lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming provider data powered by JustWatch.</p>
     </footer>
 
     <!-- Fragman Penceresi (Modal) -->
@@ -1117,7 +1117,7 @@
                 </div>
             </div>
         </div>
-        <div id="external-import-poster-preview" class="external-import-poster-preview" aria-hidden="true" hidden></div>
+        <div id="external-import-poster-preview" class="external-import-poster-preview" role="tooltip" hidden></div>
     </div>
 
     <div id="profile-sync-modal" class="modal" onclick="closeProfileSyncModal(event)" role="dialog" aria-modal="true" aria-labelledby="profile-sync-modal-title" aria-hidden="true" inert>
@@ -1163,7 +1163,7 @@
     <!-- Detaylar Penceresi (Modal) -->
     <div id="details-modal" class="modal details-modal-wrapper" onclick="closeDetails(event)" role="dialog" aria-modal="true" aria-labelledby="details-title" aria-hidden="true">
         <div id="ambilight-bg" class="ambilight-bg"></div>
-        <div id="video-bg-container" class="video-bg-container"></div>
+        <div id="video-bg-container" class="video-bg-container" aria-hidden="true" inert></div>
         <div class="details-content glass">
             <button type="button" class="close-btn" onclick="closeDetails(null, true)" aria-label="Kapat">&times;</button>
             <div id="details-backdrop" class="details-backdrop"></div>
@@ -1322,17 +1322,17 @@
     <script src="/js/runtime/security.js?v=7" defer></script>
     <script src="/js/runtime/state.js?v=1" defer></script>
     <script src="/js/runtime/router.js?v=12" defer></script>
-    <script src="/js/runtime/shared-ui.js?v=21" defer></script>
+    <script src="/js/runtime/shared-ui.js?v=20" defer></script>
     <script src="/js/runtime/providers.js?v=10" defer></script>
     <script src="/js/runtime/platform.js?v=17" defer></script>
     <script src="/js/runtime/search.js?v=8" defer></script>
-    <script src="/js/runtime/movie.js?v=21" defer></script>
+    <script src="/js/runtime/movie.js?v=22" defer></script>
     <script src="/js/runtime/actor.js?v=15" defer></script>
     <script src="/js/runtime/home.js?v=16" defer></script>
-    <script src="/js/runtime/profile.js?v=31" defer></script>
-    <script src="/js/runtime/importer.js?v=6" defer></script>
+    <script src="/js/runtime/profile.js?v=30" defer></script>
+    <script src="/js/runtime/importer.js?v=7" defer></script>
     <script src="/js/runtime/misc.js?v=16" defer></script>
-    <script src="/app.js?v=83" defer></script>
+    <script src="/app.js?v=84" defer></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

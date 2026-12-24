@@ -1504,6 +1504,7 @@ window.FormValidationAria = FormValidationAria;
 const ModalManager = {
     stack: [],
     externalOriginTrigger: null,
+    FOCUSABLE_SELECTOR: 'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe:not([tabindex="-1"]), summary, [tabindex]:not([tabindex="-1"])',
 
     hasActiveModal() {
         return this.stack.length > 0;
@@ -1578,9 +1579,9 @@ const ModalManager = {
             if (closeBtn && typeof closeBtn.focus === 'function') {
                 closeBtn.focus({ preventScroll: true });
             } else {
-                const focusable = modalElem.querySelectorAll(
-                    'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-                );
+                const focusable = Array.from(modalElem.querySelectorAll(
+                    this.FOCUSABLE_SELECTOR
+                )).filter(el => !el.closest('[inert]'));
                 if (focusable.length > 0) {
                     focusable[0].focus({ preventScroll: true });
                 }
@@ -1675,8 +1676,8 @@ const ModalManager = {
             }
 
             const focusable = Array.from(top.element.querySelectorAll(
-                'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-            )).filter(el => el.offsetParent !== null || el === document.activeElement);
+                this.FOCUSABLE_SELECTOR
+            )).filter(el => !el.closest('[inert]') && (el.offsetParent !== null || el === document.activeElement));
 
             if (focusable.length === 0) {
                 e.preventDefault();
