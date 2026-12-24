@@ -1467,9 +1467,9 @@ const ModalManager = {
             if (closeBtn && typeof closeBtn.focus === 'function') {
                 closeBtn.focus({ preventScroll: true });
             } else {
-                const focusable = modalElem.querySelectorAll(
+                const focusable = Array.from(modalElem.querySelectorAll(
                     this.FOCUSABLE_SELECTOR
-                );
+                )).filter(el => !el.closest('[inert]'));
                 if (focusable.length > 0) {
                     focusable[0].focus({ preventScroll: true });
                 }
@@ -1565,7 +1565,7 @@ const ModalManager = {
 
             const focusable = Array.from(top.element.querySelectorAll(
                 this.FOCUSABLE_SELECTOR
-            )).filter(el => el.offsetParent !== null || el === document.activeElement);
+            )).filter(el => !el.closest('[inert]') && (el.offsetParent !== null || el === document.activeElement));
 
             if (focusable.length === 0) {
                 e.preventDefault();

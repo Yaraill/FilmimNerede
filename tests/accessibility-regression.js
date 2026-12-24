@@ -556,6 +556,36 @@ async function runAccessibilityTests() {
 
         assert(await page.evaluate(() => document.getElementById('main-content').inert === true), 'Journey D FAILED: #main-content is not inert while details modal open');
 
+        // Inert background video iframe must stay out of the details modal focus trap
+        const addedBackgroundIframe = await page.evaluate(() => {
+            const container = document.getElementById('video-bg-container');
+            if (container.querySelector('iframe')) return false;
+            const iframe = document.createElement('iframe');
+            iframe.id = 'test-background-iframe';
+            iframe.title = 'Arka plan videosu';
+            container.appendChild(iframe);
+            return true;
+        });
+        await page.focus('#details-modal .close-btn');
+        await page.keyboard.down('Shift');
+        await page.keyboard.press('Tab');
+        await page.keyboard.up('Shift');
+        assert(
+            await page.evaluate(() => {
+                const active = document.activeElement;
+                return Boolean(active.closest('#details-modal .details-content')) && !active.matches('.close-btn');
+            }),
+            'Journey D FAILED: Shift+Tab from .close-btn did not wrap to the last real control of #details-modal'
+        );
+        await page.keyboard.press('Tab');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#details-modal .close-btn')),
+            'Journey D FAILED: Tab from the last real control did not wrap to .close-btn while a background iframe is mounted'
+        );
+        if (addedBackgroundIframe) {
+            await page.evaluate(() => document.getElementById('test-background-iframe').remove());
+        }
+
         await page.focus('.details-left button[onclick*="openTrailer"]');
         await page.keyboard.press('Enter');
 
@@ -2022,6 +2052,320 @@ async function runAccessibilityTests() {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.getElementById('external-import-modal')?.classList.contains('active'));
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
+
+        // ==========================================
+        // REFLOW & RESIZE TEXT: NAVBAR WRAPPING & AUTO-FIT PROVIDER GRID
+        // ==========================================
+        console.log('\n--- Running Reflow & Resize Text Checks (WCAG 1.4.4 / 1.4.10) ---');
+
+        // 1. 200% text resize (32px root font size) at 1280x800 and 1440x800
+        for (const width of [1280, 1440]) {
+            await page.setViewport({ width, height: 800 });
+            await page.evaluate(() => {
+                document.documentElement.style.fontSize = '32px';
+            });
+            const navBounds = await page.evaluate(() => {
+                const vw = window.innerWidth;
+                const items = Array.from(document.querySelectorAll('#nav-links a, #themeToggleBtn'));
+                return {
+                    vw,
+                    scrollWidth: document.documentElement.scrollWidth,
+                    items: items.map(el => {
+                        const rect = el.getBoundingClientRect();
+                        return {
+                            label: (el.textContent || el.getAttribute('aria-label') || el.id).trim(),
+                            left: rect.left,
+                            right: rect.right,
+                            width: rect.width,
+                            height: rect.height
+                        };
+                    })
+                };
+            });
+            assert(navBounds.items.length === 7, `Resize Text (${width}px) FAILED: expected 7 navbar controls, found ${navBounds.items.length}`);
+            for (const item of navBounds.items) {
+                assert(
+                    item.left >= -0.5 && item.right <= navBounds.vw + 0.5 && item.width > 0 && item.height > 0,
+                    `Resize Text (${width}px 200%) FAILED: "${item.label}" clipped outside viewport [0, ${navBounds.vw}] (left=${item.left.toFixed(1)}, right=${item.right.toFixed(1)})`
+                );
+            }
+        }
+        await page.evaluate(() => {
+            document.documentElement.style.fontSize = '';
+        });
+
+        // 2. 769x800 at 100% text size: #themeToggleBtn and all nav links stay inside viewport
+        await page.setViewport({ width: 769, height: 800 });
+        const narrowDesktopNav = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const items = Array.from(document.querySelectorAll('#nav-links a, #themeToggleBtn'));
+            return {
+                vw,
+                items: items.map(el => {
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        label: (el.textContent || el.getAttribute('aria-label') || el.id).trim(),
+                        left: rect.left,
+                        right: rect.right,
+                        width: rect.width
+                    };
+                })
+            };
+        });
+        for (const item of narrowDesktopNav.items) {
+            assert(
+                item.left >= -0.5 && item.right <= narrowDesktopNav.vw + 0.5 && item.width > 0,
+                `Reflow (769px) FAILED: "${item.label}" clipped outside viewport [0, ${narrowDesktopNav.vw}] (left=${item.left.toFixed(1)}, right=${item.right.toFixed(1)})`
+            );
+        }
+
+        // 3. Short/zoomed viewport unsticks .navbar
+        await page.setViewport({ width: 1280, height: 500 });
+        const shortViewportNavPos = await page.$eval('.navbar', el => getComputedStyle(el).position);
+        assert(shortViewportNavPos === 'static', `Reflow (short viewport) FAILED: expected .navbar position "static", got "${shortViewportNavPos}"`);
+
+        // 4. Desktop (1280x800) platform tab: 5-column provider grid & sequential keyboard focus order
+        await page.setViewport({ width: 1280, height: 800 });
+        await page.evaluate(() => switchTab(null, 'platform'));
+        await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
+
+        const desktopProviderRows = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('.provider-logos-filter .provider-filter-btn'));
+            const rows = new Map();
+            for (const btn of btns) {
+                const top = Math.round(btn.getBoundingClientRect().top);
+                rows.set(top, (rows.get(top) || 0) + 1);
+            }
+            return Array.from(rows.values());
+        });
+        assert(
+            desktopProviderRows.length === 2 && desktopProviderRows[0] === 5 && desktopProviderRows[1] === 5,
+            `Desktop provider grid FAILED: expected 2 rows of 5 columns, got ${JSON.stringify(desktopProviderRows)}`
+        );
+
+        // Keyboard focus order from .logo -> #nav-links -> #themeToggleBtn
+        await page.focus('.navbar .logo');
+        const expectedNavFocus = [
+            'Şu An Vizyonda',
+            'Yakında Vizyonda',
+            'Nerede İzlerim?',
+            'Profilim',
+            'Oyunlar 🎲',
+            'IMAX',
+            'themeToggleBtn'
+        ];
+        const actualNavFocus = [];
+        for (let i = 0; i < expectedNavFocus.length; i++) {
+            await page.keyboard.press('Tab');
+            const focused = await page.evaluate(() => {
+                const el = document.activeElement;
+                return el?.id === 'themeToggleBtn' ? 'themeToggleBtn' : (el?.textContent || '').trim();
+            });
+            actualNavFocus.push(focused);
+        }
+        assert(
+            JSON.stringify(actualNavFocus) === JSON.stringify(expectedNavFocus),
+            `Keyboard nav focus order FAILED: expected ${JSON.stringify(expectedNavFocus)}, got ${JSON.stringify(actualNavFocus)}`
+        );
+
+        // Keyboard focus order across all 10 .provider-filter-btn controls
+        await page.focus('.provider-logos-filter .provider-filter-btn');
+        const focusedProviderIds = [await page.evaluate(() => document.activeElement?.id || '')];
+        for (let i = 1; i < 10; i++) {
+            await page.keyboard.press('Tab');
+            focusedProviderIds.push(await page.evaluate(() => document.activeElement?.id || ''));
+        }
+        const expectedProviderIds = await page.$$eval('.provider-logos-filter .provider-filter-btn', els => els.map(e => e.id));
+        assert(
+            JSON.stringify(focusedProviderIds) === JSON.stringify(expectedProviderIds),
+            `Keyboard provider focus order FAILED: expected ${JSON.stringify(expectedProviderIds)}, got ${JSON.stringify(focusedProviderIds)}`
+        );
+
+        // 5. 320x568 mobile reflow in platform tab: no clipped provider logos & no horizontal page scroll
+        await page.setViewport({ width: 320, height: 568 });
+        const mobileProviderState = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const docScrollWidth = document.documentElement.scrollWidth;
+            const btns = Array.from(document.querySelectorAll('.provider-logos-filter .provider-filter-btn')).map(btn => {
+                const img = btn.querySelector('img');
+                const btnRect = btn.getBoundingClientRect();
+                const imgRect = img.getBoundingClientRect();
+                return {
+                    id: btn.id,
+                    scrollWidth: btn.scrollWidth,
+                    clientWidth: btn.clientWidth,
+                    left: btnRect.left,
+                    right: btnRect.right,
+                    imgWidth: imgRect.width
+                };
+            });
+            return { vw, docScrollWidth, btns };
+        });
+        assert(
+            mobileProviderState.docScrollWidth <= mobileProviderState.vw,
+            `Reflow (320px) FAILED: horizontal page overflow detected (scrollWidth=${mobileProviderState.docScrollWidth}, vw=${mobileProviderState.vw})`
+        );
+        assert(mobileProviderState.btns.length === 10, `Reflow (320px) FAILED: expected 10 provider buttons, got ${mobileProviderState.btns.length}`);
+        for (const btn of mobileProviderState.btns) {
+            assert(
+                btn.scrollWidth <= btn.clientWidth,
+                `Reflow (320px) FAILED: #${btn.id} clipped horizontally (scrollWidth=${btn.scrollWidth}, clientWidth=${btn.clientWidth})`
+            );
+            assert(
+                btn.imgWidth >= 35.5 && btn.left >= -0.5 && btn.right <= mobileProviderState.vw + 0.5,
+                `Reflow (320px) FAILED: #${btn.id} logo/bounds invalid (imgWidth=${btn.imgWidth.toFixed(1)}, left=${btn.left.toFixed(1)}, right=${btn.right.toFixed(1)})`
+            );
+        }
+
+        await page.setViewport({ width: 1280, height: 800 });
+        console.log('[PASS] Reflow & Resize Text: Navbar wraps cleanly at 200% text/769px, unsticks on short viewports, and provider grid auto-fits at 320px without clipping');
+
+        // ==========================================
+        // TARGET SIZES, MOTION GUARDS & LANGUAGE TAGS
+        // ==========================================
+        console.log('\n--- Running Target Sizes, Motion Guards & Language Tags Verifications ---');
+
+        // 1. Header button target sizes (>= 44x44 CSS px)
+        await page.setViewport({ width: 1280, height: 800 });
+        await new Promise(r => setTimeout(r, 100));
+        const themeBtnTarget = await page.evaluate(() => {
+            const btn = document.getElementById('themeToggleBtn');
+            const rect = btn ? btn.getBoundingClientRect() : null;
+            return {
+                width: rect ? rect.width : 0,
+                height: rect ? rect.height : 0,
+                hasInlineStyle: btn ? btn.hasAttribute('style') : true
+            };
+        });
+        assert(
+            themeBtnTarget.width >= 44 && themeBtnTarget.height >= 44,
+            `Target Size FAILED: #themeToggleBtn measured ${themeBtnTarget.width}x${themeBtnTarget.height}px, expected >= 44x44px`
+        );
+        assert(!themeBtnTarget.hasInlineStyle, 'Target Size FAILED: #themeToggleBtn should not rely on inline style attribute');
+
+        await page.setViewport({ width: 375, height: 667 });
+        await new Promise(r => setTimeout(r, 100));
+        const menuToggleTarget = await page.evaluate(() => {
+            const btn = document.querySelector('.menu-toggle');
+            const rect = btn ? btn.getBoundingClientRect() : null;
+            return {
+                width: rect ? rect.width : 0,
+                height: rect ? rect.height : 0
+            };
+        });
+        assert(
+            menuToggleTarget.width >= 44 && menuToggleTarget.height >= 44,
+            `Target Size FAILED: .menu-toggle measured ${menuToggleTarget.width}x${menuToggleTarget.height}px, expected >= 44x44px`
+        );
+
+        await page.setViewport({ width: 1280, height: 800 });
+        await new Promise(r => setTimeout(r, 100));
+
+        // 2. Finite animation limits & #video-bg-container assistive/focus guards
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await new Promise(r => setTimeout(r, 100));
+        const locationAnim = await page.evaluate(() => {
+            const icon = document.querySelector('.location-icon');
+            if (!icon) return null;
+            const style = getComputedStyle(icon);
+            return {
+                duration: parseFloat(style.animationDuration) || 0,
+                iterations: style.animationIterationCount
+            };
+        });
+        assert(locationAnim !== null, 'Motion Guard FAILED: .location-icon not found');
+        assert(
+            locationAnim.iterations !== 'infinite' && (locationAnim.duration * Number(locationAnim.iterations)) <= 5,
+            `Motion Guard FAILED: .location-icon animation exceeds 5s (${locationAnim.duration}s x ${locationAnim.iterations})`
+        );
+
+        const videoBgAttrs = await page.evaluate(() => {
+            const el = document.getElementById('video-bg-container');
+            return {
+                exists: Boolean(el),
+                ariaHidden: el ? el.getAttribute('aria-hidden') : null,
+                inert: el ? el.hasAttribute('inert') : false
+            };
+        });
+        assert(videoBgAttrs.exists, 'Motion Guard FAILED: #video-bg-container not found');
+        assert(videoBgAttrs.ariaHidden === 'true', `Motion Guard FAILED: #video-bg-container aria-hidden is "${videoBgAttrs.ariaHidden}", expected "true"`);
+        assert(videoBgAttrs.inert, 'Motion Guard FAILED: #video-bg-container missing inert attribute');
+
+        // 3. IMAX SVG .pin-glow finite animation and prefers-reduced-motion guard
+        await page.evaluate(() => switchTab(null, 'imax'));
+        await page.waitForFunction(() => document.querySelector('#imax-map-container .pin-glow') !== null);
+        const pinGlowNormal = await page.evaluate(() => {
+            const pin = document.querySelector('#imax-map-container .pin-glow');
+            const style = getComputedStyle(pin);
+            return {
+                duration: parseFloat(style.animationDuration) || 0,
+                iterations: style.animationIterationCount
+            };
+        });
+        assert(
+            pinGlowNormal.iterations !== 'infinite' && (pinGlowNormal.duration * Number(pinGlowNormal.iterations)) <= 5,
+            `Motion Guard FAILED: .pin-glow animation exceeds 5s (${pinGlowNormal.duration}s x ${pinGlowNormal.iterations})`
+        );
+
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+        await new Promise(r => setTimeout(r, 100));
+
+        const reducedMotionState = await page.evaluate(() => {
+            const pin = document.querySelector('#imax-map-container .pin-glow');
+            const videoBg = document.getElementById('video-bg-container');
+            return {
+                pinAnimationName: pin ? getComputedStyle(pin).animationName : null,
+                videoBgDisplay: videoBg ? getComputedStyle(videoBg).display : null
+            };
+        });
+        assert(
+            reducedMotionState.pinAnimationName === 'none',
+            `Reduced Motion FAILED: .pin-glow animation-name is "${reducedMotionState.pinAnimationName}", expected "none"`
+        );
+        assert(
+            reducedMotionState.videoBgDisplay === 'none',
+            `Reduced Motion FAILED: .video-bg-container display is "${reducedMotionState.videoBgDisplay}", expected "none"`
+        );
+
+        // 4. Reduced motion skips mounting background YouTube iframe and keeps backdrop visible
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await page.evaluate(() => openDetails(101, 'movie'));
+        await page.waitForFunction(() => document.querySelector('#details-modal.active') !== null);
+        await new Promise(r => setTimeout(r, 350));
+
+        const reducedMotionVideoState = await page.evaluate(() => {
+            const iframe = document.querySelector('#video-bg-container iframe');
+            const backdrop = document.getElementById('details-backdrop');
+            return {
+                hasIframe: Boolean(iframe),
+                backdropDisplay: backdrop ? getComputedStyle(backdrop).display : null
+            };
+        });
+        assert(!reducedMotionVideoState.hasIframe, 'Reduced Motion FAILED: background YouTube iframe was mounted despite prefers-reduced-motion: reduce');
+        assert(
+            reducedMotionVideoState.backdropDisplay !== 'none',
+            `Reduced Motion FAILED: #details-backdrop display is "${reducedMotionVideoState.backdropDisplay}", expected visible backdrop`
+        );
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+        await page.emulateMediaFeatures([]);
+        await new Promise(r => setTimeout(r, 100));
+
+        // 5. Language of Parts: .tmdb-credit carries lang="en" on index.html and imax.html
+        const indexTmdbLang = await page.$eval('.tmdb-credit', el => el.getAttribute('lang'));
+        assert(indexTmdbLang === 'en', `Language Tag FAILED: index.html .tmdb-credit lang is "${indexTmdbLang}", expected "en"`);
+
+        const imaxTmdbLang = await page.evaluate(async () => {
+            const res = await fetch('/imax.html');
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const el = doc.querySelector('.tmdb-credit');
+            return el ? el.getAttribute('lang') : null;
+        });
+        assert(imaxTmdbLang === 'en', `Language Tag FAILED: imax.html .tmdb-credit lang is "${imaxTmdbLang}", expected "en"`);
+
+        console.log('[PASS] Target sizes (>=44x44px), motion/reduced-motion guards, and lang="en" tags verified');
 
         // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
