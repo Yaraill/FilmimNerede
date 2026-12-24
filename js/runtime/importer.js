@@ -4,6 +4,7 @@ const EXTERNAL_IMPORT_MAX_ZIP_ENTRIES = 120;
 const EXTERNAL_IMPORT_MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
 const EXTERNAL_IMPORT_MAX_UNIQUE_ITEMS = 1000;
 const EXTERNAL_IMPORT_CONCURRENCY = 4;
+const EXTERNAL_IMPORT_PREVIEW_CLOSE_DELAY_MS = 150;
 
 const EXTERNAL_IMPORT_ROOT_CSV_NAMES = new Set([
     'watchlist.csv',
@@ -24,6 +25,9 @@ const EXTERNAL_IMPORT_TURKISH_CHAR_MAP = {
 const importSessionCache = new Map();
 let activeExternalImportAbortController = null;
 let activeExternalImportSession = null;
+let externalImportPreviewCloseTimer = null;
+let activeExternalImportPreviewTrigger = null;
+let externalImportPreviewDismissed = false;
 
 function getImportBaseUrl() {
     return typeof BASE_URL === 'string' && BASE_URL
@@ -1285,17 +1289,54 @@ function formatCandidateOptionLabel(candidate) {
     return `${title}${year ? ` (${year})` : ''} • ${typeLabel}`;
 }
 
+function clearExternalImportPosterPreviewCloseTimer() {
+    if (externalImportPreviewCloseTimer !== null) {
+        clearTimeout(externalImportPreviewCloseTimer);
+        externalImportPreviewCloseTimer = null;
+    }
+}
+
+function scheduleExternalImportPosterPreviewHide() {
+    clearExternalImportPosterPreviewCloseTimer();
+    externalImportPreviewCloseTimer = setTimeout(() => {
+        externalImportPreviewCloseTimer = null;
+        hideExternalImportPosterPreview();
+    }, EXTERNAL_IMPORT_PREVIEW_CLOSE_DELAY_MS);
+}
+
 function hideExternalImportPosterPreview() {
+    clearExternalImportPosterPreviewCloseTimer();
+    if (activeExternalImportPreviewTrigger) {
+        activeExternalImportPreviewTrigger.removeAttribute('aria-describedby');
+        activeExternalImportPreviewTrigger = null;
+    }
     const preview = document.getElementById('external-import-poster-preview');
     if (!preview) return;
     preview.hidden = true;
     preview.replaceChildren();
 }
 
+// Escape removes the preview from under a resting pointer; browsers then fire a synthetic
+// mouseenter on the option below it. Ignore hover until the pointer really moves again.
+function dismissExternalImportPosterPreview() {
+    hideExternalImportPosterPreview();
+    externalImportPreviewDismissed = true;
+}
+
 function showExternalImportPosterPreview(candidate, anchorEl) {
     if (typeof document === 'undefined' || !candidate || !anchorEl) return;
+    clearExternalImportPosterPreviewCloseTimer();
     const preview = document.getElementById('external-import-poster-preview');
     if (!preview) return;
+
+    const triggerEl = typeof anchorEl.matches === 'function' && anchorEl.matches('input[type="radio"]')
+        ? anchorEl
+        : anchorEl.querySelector?.('input[type="radio"]') || null;
+
+    if (activeExternalImportPreviewTrigger && activeExternalImportPreviewTrigger !== triggerEl) {
+        activeExternalImportPreviewTrigger.removeAttribute('aria-describedby');
+        activeExternalImportPreviewTrigger = null;
+    }
 
     const img = document.createElement('img');
     img.src = getImportValidTmdbImageUrl(candidate.poster_path, 'w342');
@@ -1338,6 +1379,11 @@ function showExternalImportPosterPreview(candidate, anchorEl) {
     preview.replaceChildren(img, ...bodyChildren);
     preview.hidden = false;
 
+    if (triggerEl) {
+        triggerEl.setAttribute('aria-describedby', 'external-import-poster-preview');
+        activeExternalImportPreviewTrigger = triggerEl;
+    }
+
     if (typeof anchorEl.getBoundingClientRect === 'function' && typeof window !== 'undefined') {
         const rect = anchorEl.getBoundingClientRect();
         const vw = window.innerWidth || 1280;
@@ -1363,6 +1409,7 @@ function renderExternalImportAmbiguousList(session) {
     const listContainer = document.getElementById('external-import-ambiguous-list');
     if (!listWrap || !listContainer) return;
 
+    hideExternalImportPosterPreview();
     const ambiguousItems = session.items.filter(item => item.status === 'ambiguous');
     if (ambiguousItems.length === 0) {
         listWrap.hidden = true;
@@ -1416,11 +1463,22 @@ function renderExternalImportAmbiguousList(session) {
             textSpan.className = 'external-import-candidate-label';
             textSpan.textContent = formatCandidateOptionLabel(cand);
 
-            label.addEventListener('mouseenter', () => showExternalImportPosterPreview(cand, label));
+            label.addEventListener('mouseenter', () => {
+                if (!externalImportPreviewDismissed) showExternalImportPosterPreview(cand, label);
+            });
+            label.addEventListener('mousemove', event => {
+                if (!externalImportPreviewDismissed || (!event.movementX && !event.movementY)) return;
+                externalImportPreviewDismissed = false;
+                showExternalImportPosterPreview(cand, label);
+            });
             label.addEventListener('focusin', () => showExternalImportPosterPreview(cand, label));
-            label.addEventListener('mouseleave', hideExternalImportPosterPreview);
+            label.addEventListener('mouseleave', scheduleExternalImportPosterPreviewHide);
             label.addEventListener('focusout', event => {
-                if (!event.relatedTarget || !label.contains(event.relatedTarget)) {
+                const preview = document.getElementById('external-import-poster-preview');
+                if (
+                    !event.relatedTarget ||
+                    (!label.contains(event.relatedTarget) && (!preview || !preview.contains(event.relatedTarget)))
+                ) {
                     hideExternalImportPosterPreview();
                 }
             });
@@ -1785,6 +1843,11 @@ function bindExternalImportControls() {
     }
     if (confirmBtn) {
         confirmBtn.addEventListener('click', confirmExternalImportSelection);
+    }
+    const posterPreview = document.getElementById('external-import-poster-preview');
+    if (posterPreview) {
+        posterPreview.addEventListener('mouseenter', clearExternalImportPosterPreviewCloseTimer);
+        posterPreview.addEventListener('mouseleave', scheduleExternalImportPosterPreviewHide);
     }
     const ambiguousList = document.getElementById('external-import-ambiguous-list');
     if (ambiguousList) {

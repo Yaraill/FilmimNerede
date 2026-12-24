@@ -1,6 +1,9 @@
 const fs = require('fs');
 const path = require('path');
+const util = require('util');
 const zlib = require('zlib');
+
+const gunzipAsync = util.promisify(zlib.gunzip);
 
 const DEFAULT_INDEX_PATH = path.resolve(__dirname, '..', '..', '..', 'data', 'imdb-ratings.bin.gz');
 const MAGIC = 'FNR1';
@@ -11,6 +14,9 @@ const MAX_ID = 0xFFFFFFFF;
 const RATING_BASE = 256;
 
 let indexCache;
+const asyncIndexCache = new Map();
+const inFlightLoads = new Map();
+let cacheGeneration = 0;
 let testIndexPathOverride;
 let testBufferOverride;
 
@@ -190,8 +196,12 @@ function lookupImdbRatingInBuffer(buf, imdbId) {
     return null;
 }
 
+function resolveIndexPath() {
+    return testIndexPathOverride || process.env.IMDB_RATINGS_INDEX_PATH?.trim() || DEFAULT_INDEX_PATH;
+}
+
 function loadIndexBuffer() {
-    const indexPath = testIndexPathOverride || process.env.IMDB_RATINGS_INDEX_PATH?.trim() || DEFAULT_INDEX_PATH;
+    const indexPath = resolveIndexPath();
     try {
         const { mtimeMs, ctimeMs, size } = fs.statSync(indexPath);
         if (indexCache?.indexPath === indexPath && indexCache.mtimeMs === mtimeMs &&
@@ -208,19 +218,77 @@ function loadIndexBuffer() {
     }
 }
 
+function loadIndexBufferAsync(options = {}) {
+    if (testBufferOverride !== undefined) {
+        return Promise.resolve(testBufferOverride);
+    }
+
+    const indexPath = resolveIndexPath();
+    const reload = Boolean(options?.reload);
+
+    if (!reload) {
+        if (asyncIndexCache.has(indexPath)) {
+            return Promise.resolve(asyncIndexCache.get(indexPath));
+        }
+        if (inFlightLoads.has(indexPath)) {
+            return inFlightLoads.get(indexPath);
+        }
+    } else {
+        asyncIndexCache.delete(indexPath);
+    }
+
+    const generation = cacheGeneration;
+    const loadPromise = (async () => {
+        try {
+            const compressed = await fs.promises.readFile(indexPath);
+            const buffer = await gunzipAsync(compressed);
+            if (!validateIndexBuffer(buffer)) {
+                return null;
+            }
+            if (generation === cacheGeneration && inFlightLoads.get(indexPath) === loadPromise) {
+                asyncIndexCache.set(indexPath, buffer);
+            }
+            return buffer;
+        } catch {
+            return null;
+        } finally {
+            if (generation === cacheGeneration && inFlightLoads.get(indexPath) === loadPromise) {
+                inFlightLoads.delete(indexPath);
+            }
+        }
+    })();
+
+    inFlightLoads.set(indexPath, loadPromise);
+    return loadPromise;
+}
+
 function lookupImdbRating(imdbId) {
     const buffer = testBufferOverride !== undefined ? testBufferOverride : loadIndexBuffer();
     return lookupImdbRatingInBuffer(buffer, imdbId);
 }
 
+async function lookupImdbRatingAsync(imdbId) {
+    if (parseImdbIdNumber(imdbId) === null) {
+        return null;
+    }
+    const buffer = await loadIndexBufferAsync();
+    return lookupImdbRatingInBuffer(buffer, imdbId);
+}
+
 function _resetIndexCache() {
     indexCache = undefined;
+    cacheGeneration += 1;
+    asyncIndexCache.clear();
+    inFlightLoads.clear();
     testIndexPathOverride = undefined;
     testBufferOverride = undefined;
 }
 
 function _setIndexPathForTests(customPath) {
     indexCache = undefined;
+    cacheGeneration += 1;
+    asyncIndexCache.clear();
+    inFlightLoads.clear();
     testIndexPathOverride = customPath;
 }
 
@@ -238,7 +306,9 @@ module.exports = {
     validateIndexBuffer,
     lookupImdbRatingInBuffer,
     loadIndexBuffer,
+    loadIndexBufferAsync,
     lookupImdbRating,
+    lookupImdbRatingAsync,
     _resetIndexCache,
     _setIndexPathForTests,
     _setIndexBufferForTests

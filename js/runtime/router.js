@@ -582,6 +582,11 @@ function handleRoute({ searchFilterChange = false } = {}) {
     }
 
     const isInitialLoad = lastRenderedRoute === null;
+    // Aynı platform sayfasında yalnızca filtre sorgusu değişiyorsa odak basılan filtrede kalmalı.
+    const isPlatformFilterChange =
+        !isInitialLoad &&
+        route.page === 'platform' &&
+        parseCleanUrl(lastRenderedRoute, { readOnly: true }).page === 'platform';
 
     if (lastRenderedRoute === currentUrl && !searchFilterChange) {
         return;
@@ -864,16 +869,6 @@ function handleRoute({ searchFilterChange = false } = {}) {
                         )
                     );
 
-                document
-                    .querySelectorAll(
-                        '.nav-links a'
-                    )
-                    .forEach(link =>
-                        link.classList.remove(
-                            'active'
-                        )
-                    );
-
                 const tabEl =
                     document.getElementById(
                         'platform'
@@ -890,10 +885,17 @@ function handleRoute({ searchFilterChange = false } = {}) {
                         '.nav-links a[onclick*="platform"]'
                     );
 
-                if (navLink) {
-                    navLink.classList.add(
-                        'active'
-                    );
+                if (typeof setActiveNavCurrent === 'function') {
+                    setActiveNavCurrent(navLink);
+                } else {
+                    document
+                        .querySelectorAll('.nav-links a')
+                        .forEach(link => {
+                            const isCurrent = Boolean(navLink && link === navLink);
+                            link.classList.toggle('active', isCurrent);
+                            if (isCurrent) link.setAttribute('aria-current', 'page');
+                            else link.removeAttribute('aria-current');
+                        });
                 }
 
                 const searchInput =
@@ -969,6 +971,7 @@ function handleRoute({ searchFilterChange = false } = {}) {
     if (
         !isInitialLoad &&
         !searchFilterChange &&
+        !isPlatformFilterChange &&
         !redirected &&
         !shouldRestoreDetailsFocus &&
         route.page !== 'movie' &&

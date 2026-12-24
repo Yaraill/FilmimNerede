@@ -564,6 +564,9 @@ function makeGameGuess(guessedId, btn) {
                 nextBtn.focus({ preventScroll: true });
             }
         }
+        if (typeof announceA11y === 'function') {
+            announceA11y(`Doğru bildin! ${String(currentGameMovie.title || 'Bilinmiyor')}.`);
+        }
     } else {
         // Yanlış Bildi
         btn.style.background = '#f44336';
@@ -578,12 +581,18 @@ function makeGameGuess(guessedId, btn) {
             if (nextEnabledOption && typeof nextEnabledOption.focus === 'function') {
                 nextEnabledOption.focus({ preventScroll: true });
             }
+            if (typeof announceA11y === 'function') {
+                announceA11y('Yanlış! 1. ipucu açıldı.');
+            }
         } else if(gameAttempts === 2) {
             document.getElementById('game-result').innerHTML = '<span style="color:#f44336"><i class="fas fa-times-circle"></i> Yanlış! 2. İpucu açıldı.</span>';
             document.getElementById('clue-2').style.display = 'inline-block';
             const nextEnabledOption = document.querySelector('#game-options button:not([disabled])');
             if (nextEnabledOption && typeof nextEnabledOption.focus === 'function') {
                 nextEnabledOption.focus({ preventScroll: true });
+            }
+            if (typeof announceA11y === 'function') {
+                announceA11y('Yanlış! 2. ipucu açıldı.');
             }
         } else {
             // Kaybetti
@@ -651,6 +660,9 @@ function makeGameGuess(guessedId, btn) {
                 if (typeof nextBtn.focus === 'function') {
                     nextBtn.focus({ preventScroll: true });
                 }
+            }
+            if (typeof announceA11y === 'function') {
+                announceA11y(`Bilemedin! Cevap: ${String(currentGameMovie.title || 'Bilinmiyor')}.`);
             }
         }
     }

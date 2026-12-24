@@ -885,7 +885,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
                             type="button"
                             class="action-btn btn-trailer"
                             onclick="openTrailer(${itemId}, '${normalizedMediaType}')"
-                            aria-label="${escapeHtml(title)} fragmanını izle"
+                            aria-label="${escapeAttr(buildContextualAriaLabel('Fragman', title))}"
                         >
                             <i class="fas fa-play" aria-hidden="true"></i>
                             Fragman
@@ -1373,18 +1373,165 @@ function prefersReducedMotion() {
 }
 window.prefersReducedMotion = prefersReducedMotion;
 
+function setActiveNavCurrent(activeLink) {
+    document.querySelectorAll('.nav-links a').forEach(link => {
+        const isCurrent = Boolean(activeLink && link === activeLink);
+        link.classList.toggle('active', isCurrent);
+        if (isCurrent) {
+            link.setAttribute('aria-current', 'page');
+        } else {
+            link.removeAttribute('aria-current');
+        }
+    });
+}
+window.setActiveNavCurrent = setActiveNavCurrent;
+
+function syncPressedState(button, isPressed) {
+    if (!button) return;
+    const pressed = Boolean(isPressed);
+    button.classList.toggle('active', pressed);
+    button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+}
+window.syncPressedState = syncPressedState;
+
 let announceA11yTimer = null;
 function announceA11y(message) {
     const liveRegion = document.getElementById('a11y-live-region');
-    if (liveRegion && message) {
+    const text = message == null ? '' : String(message).trim();
+    if (liveRegion && text) {
         if (announceA11yTimer) clearTimeout(announceA11yTimer);
+        liveRegion.textContent = '';
         announceA11yTimer = setTimeout(() => {
-            liveRegion.textContent = String(message);
+            announceA11yTimer = null;
+            liveRegion.textContent = text;
         }, 100);
     }
 }
 window.announceA11y = announceA11y;
 window.announceToScreenReader = announceA11y;
+
+const FormValidationAria = {
+    _normalizeElements(inputs) {
+        if (!inputs) return [];
+        const list = Array.isArray(inputs) ? inputs : [inputs];
+        return list
+            .map(item => (typeof item === 'string' && typeof document !== 'undefined'
+                ? document.getElementById(item)
+                : item))
+            .filter(el => el && typeof el.getAttribute === 'function' && typeof el.setAttribute === 'function');
+    },
+
+    _resolveMessageEl(messageEl) {
+        if (!messageEl) return null;
+        if (typeof messageEl === 'string' && typeof document !== 'undefined') {
+            return document.getElementById(messageEl);
+        }
+        return messageEl;
+    },
+
+    addDescribedByToken(input, tokenId) {
+        if (!input || !tokenId) return;
+        const id = String(tokenId).trim();
+        if (!id) return;
+        const current = String(input.getAttribute('aria-describedby') || '').trim();
+        const tokens = current ? current.split(/\s+/).filter(Boolean) : [];
+        if (!tokens.includes(id)) {
+            tokens.push(id);
+            input.setAttribute('aria-describedby', tokens.join(' '));
+        }
+    },
+
+    removeDescribedByToken(input, tokenId) {
+        if (!input || !tokenId) return;
+        const id = String(tokenId).trim();
+        if (!id) return;
+        const current = String(input.getAttribute('aria-describedby') || '').trim();
+        if (!current) return;
+        const tokens = current.split(/\s+/).filter(token => token && token !== id);
+        if (tokens.length > 0) {
+            input.setAttribute('aria-describedby', tokens.join(' '));
+        } else {
+            input.removeAttribute('aria-describedby');
+        }
+    },
+
+    setMessage(messageEl, message = '', options = {}) {
+        const el = this._resolveMessageEl(messageEl);
+        if (!el) return null;
+        el.textContent = String(message ?? '');
+        if (typeof options.hidden === 'boolean') {
+            el.hidden = options.hidden;
+        }
+        if (options.state !== undefined && el.dataset) {
+            el.dataset.state = options.state;
+        }
+        return el;
+    },
+
+    setInvalid(inputs, messageEl, message, options = {}) {
+        const elements = this._normalizeElements(inputs);
+        const resolvedMessageEl = this._resolveMessageEl(messageEl);
+        const errorId = options.errorId || resolvedMessageEl?.id || (typeof messageEl === 'string' ? messageEl : '');
+
+        if (resolvedMessageEl && message !== undefined) {
+            const msgOptions = {};
+            if (typeof options.hidden === 'boolean') {
+                msgOptions.hidden = options.hidden;
+            } else if (options.toggleHidden) {
+                msgOptions.hidden = false;
+            }
+            if (options.state !== undefined) {
+                msgOptions.state = options.state;
+            }
+            this.setMessage(resolvedMessageEl, message, msgOptions);
+        }
+
+        elements.forEach(input => {
+            input.setAttribute('aria-invalid', 'true');
+            if (errorId) {
+                this.addDescribedByToken(input, errorId);
+            }
+        });
+    },
+
+    clearInvalid(inputs, messageEl, options = {}) {
+        const elements = this._normalizeElements(inputs);
+        const resolvedMessageEl = this._resolveMessageEl(messageEl);
+        const errorId = options.errorId || resolvedMessageEl?.id || (typeof messageEl === 'string' ? messageEl : '');
+
+        elements.forEach(input => {
+            input.removeAttribute('aria-invalid');
+            if (errorId) {
+                this.removeDescribedByToken(input, errorId);
+            }
+        });
+
+        if (resolvedMessageEl && options.clearMessage) {
+            const msgOptions = {};
+            if (typeof options.hidden === 'boolean') {
+                msgOptions.hidden = options.hidden;
+            } else if (options.toggleHidden) {
+                msgOptions.hidden = true;
+            }
+            if (options.state !== undefined) {
+                msgOptions.state = options.state;
+            }
+            this.setMessage(resolvedMessageEl, options.message ?? '', msgOptions);
+        }
+    }
+};
+window.FormValidationAria = FormValidationAria;
+
+function buildContextualAriaLabel(visibleLabel, context) {
+    const label = String(visibleLabel ?? '').trim();
+    const detail = String(context ?? '').trim();
+    if (!label) return detail;
+    if (!detail) return label;
+    return `${label}: ${detail}`;
+}
+if (typeof window !== 'undefined') {
+    window.buildContextualAriaLabel = buildContextualAriaLabel;
+}
 
 // =========================================
 // MODAL MANAGER & LIFECYCLE (SPRINT 4)
@@ -1392,6 +1539,7 @@ window.announceToScreenReader = announceA11y;
 const ModalManager = {
     stack: [],
     externalOriginTrigger: null,
+    FOCUSABLE_SELECTOR: 'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe:not([tabindex="-1"]), summary, [tabindex]:not([tabindex="-1"])',
 
     hasActiveModal() {
         return this.stack.length > 0;
@@ -1468,9 +1616,9 @@ const ModalManager = {
             if (closeBtn && typeof closeBtn.focus === 'function') {
                 closeBtn.focus({ preventScroll: true });
             } else {
-                const focusable = modalElem.querySelectorAll(
-                    'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-                );
+                const focusable = Array.from(modalElem.querySelectorAll(
+                    this.FOCUSABLE_SELECTOR
+                )).filter(el => !el.closest('[inert]'));
                 if (focusable.length > 0) {
                     focusable[0].focus({ preventScroll: true });
                 }
@@ -1624,8 +1772,8 @@ const ModalManager = {
             }
 
             const focusable = Array.from(top.element.querySelectorAll(
-                'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-            )).filter(el => el.offsetParent !== null || el === document.activeElement);
+                this.FOCUSABLE_SELECTOR
+            )).filter(el => !el.closest('[inert]') && (el.offsetParent !== null || el === document.activeElement));
 
             if (focusable.length === 0) {
                 e.preventDefault();
