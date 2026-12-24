@@ -10,7 +10,15 @@ const DOH_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_IMAGE_PATH_PATTERN =
-    /^\/t\/p\/(?:original|w45|w92|w154|w185|w300|w342|w500|w780|w1280|h632)\/[A-Za-z0-9._-]+$/;
+    /^\/t\/p\/(?:original|w45|w92|w154|w185|w300|w342|w500|w780|w1280|h632)\/[A-Za-z0-9._-]+\.(?:jpe?g|png|webp|gif|avif)$/i;
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'image/avif'
+]);
 
 const ENRICHABLE_DETAIL_PATH_PATTERN = /^\/3\/(?:movie|tv)\/\d+(?:\?|$)/;
 
@@ -555,8 +563,9 @@ async function handler(event = {}, deps = {}) {
                 );
             }
 
-            const safeMime = upstream.contentType.split(';')[0].trim().toLowerCase();
-            if (!safeMime.startsWith('image/')) {
+            const rawMime = upstream.contentType.split(';')[0].trim().toLowerCase();
+            const safeMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+            if (!ALLOWED_IMAGE_MIME_TYPES.has(safeMime)) {
                 return jsonResponse(502, { error: 'Geçersiz görsel yanıtı.' });
             }
 
@@ -564,7 +573,9 @@ async function handler(event = {}, deps = {}) {
                 statusCode: 200,
                 headers: {
                     'Content-Type': safeMime,
-                    'Cache-Control': 'public, max-age=86400, s-maxage=604800'
+                    'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+                    'X-Content-Type-Options': 'nosniff',
+                    'Content-Security-Policy': "default-src 'none'; sandbox"
                 },
                 body: upstream.bodyBuffer.toString('base64'),
                 isBase64Encoded: true
