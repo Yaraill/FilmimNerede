@@ -76,37 +76,85 @@ function normalizeYearFilterValue(rawValue) {
     return parsed ? parsed.value : PLATFORM_FILTER_DEFAULTS.year;
 }
 
-function applyCustomYearFilter(rawFrom, rawTo) {
+function clearYearFilterValidationError() {
+    const fromInput = document.getElementById('yearFromInput');
+    const toInput = document.getElementById('yearToInput');
     const errorEl = document.getElementById('yearFilterError');
-    const showYearError = message => {
-        if (!errorEl) return;
-        errorEl.textContent = message;
-        errorEl.hidden = false;
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.clearInvalid === 'function') {
+        ariaHelper.clearInvalid([fromInput, toInput], errorEl, {
+            clearMessage: true,
+            toggleHidden: true
+        });
+    } else if (errorEl) {
+        errorEl.hidden = true;
+        errorEl.textContent = '';
+    }
+}
+
+function applyCustomYearFilter(rawFrom, rawTo) {
+    const fromInput = document.getElementById('yearFromInput');
+    const toInput = document.getElementById('yearToInput');
+    const errorEl = document.getElementById('yearFilterError');
+    const showYearError = (invalidInputs, message) => {
+        clearYearFilterValidationError();
+        const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+        if (ariaHelper && typeof ariaHelper.setInvalid === 'function') {
+            ariaHelper.setInvalid(invalidInputs, errorEl, message, { toggleHidden: true });
+        } else if (errorEl) {
+            errorEl.textContent = message;
+            errorEl.hidden = false;
+        }
     };
 
     const fromStr = String(rawFrom ?? '').trim();
     const toStr = String(rawTo ?? '').trim();
 
     if (!fromStr && !toStr) {
+        clearYearFilterValidationError();
         syncPlatformSelect('yearFilter', '');
         applyPlatformFilters();
         return true;
     }
 
-    if ((fromStr && !/^\d{4}$/.test(fromStr)) || (toStr && !/^\d{4}$/.test(toStr))) {
-        showYearError(`${PLATFORM_MIN_YEAR} - ${PLATFORM_MAX_YEAR} arası 4 haneli yıl girin.`);
+    const fields = [
+        { str: fromStr, input: fromInput, label: 'Başlangıç' },
+        { str: toStr, input: toInput, label: 'Bitiş' }
+    ];
+    const invalidInputs = [];
+    const invalidLabels = [];
+    let hasFormatError = false;
+    let hasRangeError = false;
+
+    fields.forEach(field => {
+        if (!field.str) return;
+        if (!/^\d{4}$/.test(field.str)) {
+            hasFormatError = true;
+            invalidInputs.push(field.input);
+            invalidLabels.push(field.label);
+            return;
+        }
+        const parsedYear = Number.parseInt(field.str, 10);
+        if (parsedYear < PLATFORM_MIN_YEAR || parsedYear > PLATFORM_MAX_YEAR) {
+            hasRangeError = true;
+            invalidInputs.push(field.input);
+            invalidLabels.push(field.label);
+        }
+    });
+
+    if (invalidLabels.length > 0) {
+        const subject = invalidLabels.length === 2
+            ? 'Başlangıç ve Bitiş yılları'
+            : `${invalidLabels[0]} yılı`;
+        const message = hasFormatError
+            ? `${subject} için ${PLATFORM_MIN_YEAR} - ${PLATFORM_MAX_YEAR} arası 4 haneli yıl girin.`
+            : `${subject} ${PLATFORM_MIN_YEAR} ile ${PLATFORM_MAX_YEAR} arasında olmalı.`;
+        showYearError(invalidInputs, message);
         return false;
     }
 
     const fromNum = fromStr ? Number.parseInt(fromStr, 10) : null;
     const toNum = toStr ? Number.parseInt(toStr, 10) : null;
-    if (
-        (fromNum !== null && (fromNum < PLATFORM_MIN_YEAR || fromNum > PLATFORM_MAX_YEAR)) ||
-        (toNum !== null && (toNum < PLATFORM_MIN_YEAR || toNum > PLATFORM_MAX_YEAR))
-    ) {
-        showYearError(`Yıl ${PLATFORM_MIN_YEAR} ile ${PLATFORM_MAX_YEAR} arasında olmalı.`);
-        return false;
-    }
 
     let nextValue = '';
     if (fromNum !== null && toNum !== null) {
@@ -117,6 +165,7 @@ function applyCustomYearFilter(rawFrom, rawTo) {
         nextValue = String(fromNum ?? toNum);
     }
 
+    clearYearFilterValidationError();
     syncPlatformSelect('yearFilter', nextValue);
     applyPlatformFilters();
     return true;
@@ -134,11 +183,7 @@ if (typeof document !== 'undefined') {
             const input = document.getElementById(inputId);
             if (!input) return;
             input.addEventListener('input', () => {
-                const err = document.getElementById('yearFilterError');
-                if (err) {
-                    err.hidden = true;
-                    err.textContent = '';
-                }
+                clearYearFilterValidationError();
             });
             input.addEventListener('keydown', e => {
                 if (e.key === 'Enter') {
@@ -556,11 +601,7 @@ function syncPlatformSelect(selectId, value) {
         const fromInput = document.getElementById('yearFromInput');
         const toInput = document.getElementById('yearToInput');
         const clearBtn = document.getElementById('yearRangeClearBtn');
-        const yearErr = document.getElementById('yearFilterError');
-        if (yearErr) {
-            yearErr.hidden = true;
-            yearErr.textContent = '';
-        }
+        clearYearFilterValidationError();
         const parsedSynced = parseYearFilterValue(resolvedYear);
         if (fromInput && toInput) {
             if (parsedSynced?.mode === 'single') {
