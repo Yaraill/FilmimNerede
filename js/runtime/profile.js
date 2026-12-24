@@ -532,11 +532,27 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
         refreshProfileWatchStats(lastProfileRouteContext);
         renderProfileCollectionSection('watchlist', lastProfileRouteContext);
     }
+
+    if (typeof announceA11y === 'function') {
+        const title = String(item.title || item.name || 'İçerik').trim();
+        announceA11y(
+            isAdding
+                ? `${title} izleme listenize eklendi.`
+                : `${title} izleme listenizden çıkarıldı.`
+        );
+    }
 }
 
 function toggleRateMenu(id) {
     const menu = document.getElementById(`rate-menu-${id}`);
-    if (menu) menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+    if (!menu) return;
+    const isOpening = menu.style.display === 'none' || menu.style.display === '';
+    menu.style.display = isOpening ? 'flex' : 'none';
+    const triggerBtn = document.querySelector(`[aria-controls="rate-menu-${id}"]`)
+        || document.getElementById(`rate-text-${id}`)?.parentElement;
+    if (triggerBtn) {
+        triggerBtn.setAttribute('aria-expanded', isOpening ? 'true' : 'false');
+    }
 }
 
 // Kart ızgaralarını yeniden çizmeden puan rozetlerini günceller; her kart kendi medya türünün puanını okur.
@@ -634,13 +650,28 @@ function saveRating(id, rating, mediaType = null) {
 
     const textSpan = document.getElementById(`rate-text-${safeId}`);
     if (textSpan) textSpan.innerText = `Puanım: ${safeRating}/10`;
-    const btn = textSpan ? textSpan.parentElement : null;
+    const btn = textSpan ? textSpan.parentElement : document.querySelector(`[aria-controls="rate-menu-${safeId}"]`);
     if (btn) {
         btn.classList.add('active');
         btn.classList.remove('inactive');
+        btn.setAttribute('aria-expanded', 'false');
     }
     const menu = document.getElementById(`rate-menu-${safeId}`);
-    if (menu) menu.style.display = 'none';
+    if (menu) {
+        menu.style.display = 'none';
+        menu.querySelectorAll('button[data-rating]').forEach(opt => {
+            const isSelected = Number(opt.dataset.rating) === safeRating;
+            opt.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        });
+    }
+    if (typeof announceA11y === 'function') {
+        const title = String(item?.title || item?.name || '').trim();
+        announceA11y(
+            title
+                ? `${title} için 10 üzerinden ${safeRating} puan kaydedildi.`
+                : `10 üzerinden ${safeRating} puan kaydedildi.`
+        );
+    }
 }
 
 function removeRating(id, mediaType = null) {
@@ -720,13 +751,27 @@ function removeRating(id, mediaType = null) {
 
     const textSpan = document.getElementById(`rate-text-${safeId}`);
     if (textSpan) textSpan.innerText = "İzledim / Puan Ver";
-    const btn = textSpan ? textSpan.parentElement : null;
+    const btn = textSpan ? textSpan.parentElement : document.querySelector(`[aria-controls="rate-menu-${safeId}"]`);
     if (btn) {
         btn.classList.remove('active');
         btn.classList.add('inactive');
+        btn.setAttribute('aria-expanded', 'false');
     }
     const menu = document.getElementById(`rate-menu-${safeId}`);
-    if (menu) menu.style.display = 'none';
+    if (menu) {
+        menu.style.display = 'none';
+        menu.querySelectorAll('button[data-rating]').forEach(opt => {
+            opt.setAttribute('aria-pressed', 'false');
+        });
+    }
+    if (typeof announceA11y === 'function') {
+        const title = String(item?.title || item?.name || '').trim();
+        announceA11y(
+            title
+                ? `${title} puanı silindi.`
+                : 'Puan silindi.'
+        );
+    }
 }
 
 function renderRecentlyViewed(routeContext = null) {

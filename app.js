@@ -514,7 +514,6 @@ function renderSection(tabId, routeContext = null) {
     toggleSelectVisibility('providerFilter', false);
     
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-    document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
 
     const tabEl = document.getElementById(tabId);
     if(tabEl) tabEl.classList.add('active-tab');
@@ -522,7 +521,16 @@ function renderSection(tabId, routeContext = null) {
     const link = tabId === 'not-found'
         ? null
         : document.querySelector(`.nav-links a[onclick*="${tabId}"]`);
-    if(link) link.classList.add('active');
+    if (typeof setActiveNavCurrent === 'function') {
+        setActiveNavCurrent(link);
+    } else {
+        document.querySelectorAll('.nav-links a').forEach(nav => {
+            const isCurrent = Boolean(link && nav === link);
+            nav.classList.toggle('active', isCurrent);
+            if (isCurrent) nav.setAttribute('aria-current', 'page');
+            else nav.removeAttribute('aria-current');
+        });
+    }
 
     if (tabId === 'now-playing') {
         loadNowPlaying(routeContext, routePage);

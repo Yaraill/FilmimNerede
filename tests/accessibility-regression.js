@@ -2769,6 +2769,275 @@ async function runAccessibilityTests() {
         console.log('[PASS] Label in Name (WCAG 2.5.3): Trailer buttons, collection cards, and episode watch toggles expose matching accessible names');
 
         // ==========================================
+        // JOURNEY P: ARIA STATE HELPERS & LIVE ANNOUNCEMENTS (WCAG 4.1.2 & 4.1.3)
+        // ==========================================
+        console.log('\n--- Running Journey P: ARIA State Helpers & Live Announcements ---');
+
+        // 1. Navbar aria-current="page" synchronization via tab switch & URL navigation
+        await page.setViewport({ width: 1280, height: 800 });
+        await page.evaluate(() => navigate('home'));
+        await page.waitForFunction(() => {
+            const active = document.querySelector('.nav-links a[aria-current="page"]');
+            return active && active.getAttribute('onclick')?.includes('now-playing');
+        });
+        const navCurrentHome = await page.evaluate(() => {
+            const links = Array.from(document.querySelectorAll('.nav-links a'));
+            return links.map(l => ({
+                text: l.textContent.trim(),
+                active: l.classList.contains('active'),
+                ariaCurrent: l.getAttribute('aria-current')
+            }));
+        });
+        assert(navCurrentHome.filter(l => l.ariaCurrent === 'page').length === 1, `Journey P FAILED: Expected exactly 1 aria-current="page" on home, got ${JSON.stringify(navCurrentHome)}`);
+        assert(navCurrentHome.every(l => l.active === (l.ariaCurrent === 'page')), `Journey P FAILED: .active and aria-current drifted on home: ${JSON.stringify(navCurrentHome)}`);
+
+        // Switch tab via click
+        await page.click('.nav-links a[onclick*="platform"]');
+        await page.waitForFunction(() => {
+            const active = document.querySelector('.nav-links a[aria-current="page"]');
+            return active && active.getAttribute('onclick')?.includes('platform');
+        });
+        const navCurrentPlatform = await page.evaluate(() => {
+            const links = Array.from(document.querySelectorAll('.nav-links a'));
+            return links.every(l => l.classList.contains('active') === (l.getAttribute('aria-current') === 'page')) &&
+                links.filter(l => l.getAttribute('aria-current') === 'page').length === 1;
+        });
+        assert(navCurrentPlatform, 'Journey P FAILED: Tab click did not keep .active and aria-current="page" in lockstep');
+
+        // Route navigation to search
+        await page.evaluate(() => navigate('search?q=Inception'));
+        await page.waitForFunction(() => {
+            const active = document.querySelector('.nav-links a[aria-current="page"]');
+            return active && active.getAttribute('onclick')?.includes('platform');
+        });
+        const navCurrentSearch = await page.evaluate(() => {
+            const links = Array.from(document.querySelectorAll('.nav-links a'));
+            return links.every(l => l.classList.contains('active') === (l.getAttribute('aria-current') === 'page')) &&
+                links.filter(l => l.getAttribute('aria-current') === 'page').length === 1;
+        });
+        assert(navCurrentSearch, 'Journey P FAILED: Search route sync did not keep .active and aria-current="page" in lockstep');
+
+        // 2. Platform filter group roles, Turkish labels, aria-pressed lockstep & live announcement
+        await page.evaluate(() => switchTab(null, 'platform'));
+        await new Promise(r => setTimeout(r, 200));
+
+        const filterGroups = await page.evaluate(() => {
+            const containers = [
+                document.querySelector('.provider-logos-filter'),
+                document.querySelector('.premium-segmented-control'),
+                document.querySelector('.premium-genre-pills')
+            ];
+            return containers.map(el => ({
+                exists: Boolean(el),
+                role: el?.getAttribute('role'),
+                ariaLabel: el?.getAttribute('aria-label')?.trim() || ''
+            }));
+        });
+        filterGroups.forEach((g, idx) => {
+            assert(g.exists && g.role === 'group' && g.ariaLabel.length > 0, `Journey P FAILED: Filter group ${idx} missing role="group" or aria-label: ${JSON.stringify(g)}`);
+        });
+
+        await page.focus('#btn-prov-8');
+        await page.click('#btn-prov-8');
+        await page.waitForFunction(() => {
+            const btn = document.getElementById('btn-prov-8');
+            const lr = document.getElementById('a11y-live-region');
+            return btn?.getAttribute('aria-pressed') === 'true' && lr?.textContent?.includes('sonuç');
+        });
+        const providerState = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('.provider-filter-btn'));
+            return {
+                lockstep: btns.every(b => b.classList.contains('active') === (b.getAttribute('aria-pressed') === 'true')),
+                netflixPressed: document.getElementById('btn-prov-8')?.getAttribute('aria-pressed'),
+                liveText: document.getElementById('a11y-live-region')?.textContent || '',
+                activeId: document.activeElement?.id || ''
+            };
+        });
+        assert(providerState.lockstep && providerState.netflixPressed === 'true', `Journey P FAILED: Provider aria-pressed not in lockstep: ${JSON.stringify(providerState)}`);
+        assert(providerState.activeId === 'btn-prov-8', `Journey P FAILED: Platform filter announcement shifted focus to "${providerState.activeId}"`);
+
+        // Media type segment & genre pill aria-pressed lockstep
+        await page.evaluate(() => {
+            const movieBtn = document.querySelector('.segment-btn[onclick*="\'movie\'"]');
+            if (movieBtn) setMediaType('movie', movieBtn);
+            const actionBtn = document.querySelector('.genre-pill-btn[onclick*="28|12|10759"]');
+            if (actionBtn) setGenre('28|12|10759', actionBtn);
+        });
+        const filterPressedSync = await page.evaluate(() => {
+            const segs = Array.from(document.querySelectorAll('.segment-btn[onclick^="setMediaType"]'));
+            const pills = Array.from(document.querySelectorAll('.genre-pill-btn[onclick^="setGenre"]'));
+            return {
+                segsLockstep: segs.every(b => b.classList.contains('active') === (b.getAttribute('aria-pressed') === 'true')),
+                pillsLockstep: pills.every(b => b.classList.contains('active') === (b.getAttribute('aria-pressed') === 'true')),
+                moviePressed: document.querySelector('.segment-btn[onclick*="\'movie\'"]')?.getAttribute('aria-pressed'),
+                actionPressed: document.querySelector('.genre-pill-btn[onclick*="28|12|10759"]')?.getAttribute('aria-pressed'),
+                hepsiPressed: document.querySelector('.genre-pill-btn[onclick*="\'\'"]')?.getAttribute('aria-pressed')
+            };
+        });
+        assert(
+            filterPressedSync.segsLockstep &&
+            filterPressedSync.pillsLockstep &&
+            filterPressedSync.moviePressed === 'true' &&
+            filterPressedSync.actionPressed === 'true' &&
+            filterPressedSync.hepsiPressed === 'false',
+            `Journey P FAILED: Segment/genre aria-pressed not synchronized: ${JSON.stringify(filterPressedSync)}`
+        );
+
+        // 3. Repeated identical announceA11y() clears live region first and re-announces
+        await new Promise(r => setTimeout(r, 300));
+        const repeatAnnounceResult = await page.evaluate(async () => {
+            const lr = document.getElementById('a11y-live-region');
+            announceA11y('Tekrarlanan bildirim');
+            await new Promise(r => setTimeout(r, 140));
+            const firstText = lr.textContent;
+            announceA11y('Tekrarlanan bildirim');
+            const clearedImmediately = lr.textContent === '';
+            await new Promise(r => setTimeout(r, 140));
+            const secondText = lr.textContent;
+            return { firstText, clearedImmediately, secondText };
+        });
+        assert(
+            repeatAnnounceResult.firstText === 'Tekrarlanan bildirim' &&
+            repeatAnnounceResult.clearedImmediately === true &&
+            repeatAnnounceResult.secondText === 'Tekrarlanan bildirim',
+            `Journey P FAILED: announceA11y did not clear and re-announce identical text: ${JSON.stringify(repeatAnnounceResult)}`
+        );
+
+        // 4. Actor favorite button (#modal-actor-fav-btn) ARIA states & live announcement
+        await page.evaluate(() => {
+            localStorage.removeItem('favoriteActors');
+            navigate('actor/201');
+        });
+        await page.waitForSelector('#modal-actor-fav-btn');
+        const actorFavInitial = await page.evaluate(() => {
+            const btn = document.getElementById('modal-actor-fav-btn');
+            const icon = btn?.querySelector('i');
+            return {
+                ariaLabel: btn?.getAttribute('aria-label') || '',
+                ariaPressed: btn?.getAttribute('aria-pressed'),
+                iconHidden: icon?.getAttribute('aria-hidden')
+            };
+        });
+        assert(actorFavInitial.ariaLabel.length > 0, 'Journey P FAILED: #modal-actor-fav-btn missing aria-label');
+        assert(actorFavInitial.ariaPressed === 'false', `Journey P FAILED: #modal-actor-fav-btn initial aria-pressed is "${actorFavInitial.ariaPressed}"`);
+        assert(actorFavInitial.iconHidden === 'true', `Journey P FAILED: #modal-actor-fav-btn heart icon aria-hidden is "${actorFavInitial.iconHidden}"`);
+
+        await page.focus('#modal-actor-fav-btn');
+        await page.click('#modal-actor-fav-btn');
+        await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('favori oyunculara eklendi'));
+        const actorFavToggled = await page.evaluate(() => {
+            const btn = document.getElementById('modal-actor-fav-btn');
+            const icon = btn?.querySelector('i');
+            return {
+                ariaLabel: btn?.getAttribute('aria-label') || '',
+                ariaPressed: btn?.getAttribute('aria-pressed'),
+                activeClass: btn?.classList.contains('active'),
+                iconHidden: icon?.getAttribute('aria-hidden'),
+                focusedId: document.activeElement?.id || ''
+            };
+        });
+        assert(
+            actorFavToggled.ariaPressed === 'true' &&
+            actorFavToggled.activeClass === true &&
+            actorFavToggled.ariaLabel.includes('Çıkar') &&
+            actorFavToggled.iconHidden === 'true' &&
+            actorFavToggled.focusedId === 'modal-actor-fav-btn',
+            `Journey P FAILED: #modal-actor-fav-btn toggle state invalid: ${JSON.stringify(actorFavToggled)}`
+        );
+
+        // 5. Movie rating controls ARIA states & watchlist/rating live announcements
+        await page.evaluate(() => openDetails(101, 'movie'));
+        await page.waitForSelector('[aria-controls="rate-menu-101"]');
+
+        const rateInitial = await page.evaluate(() => {
+            const trigger = document.querySelector('[aria-controls="rate-menu-101"]');
+            const star = trigger?.querySelector('i');
+            const opts = Array.from(document.querySelectorAll('#rate-menu-101 button[data-rating]'));
+            return {
+                expanded: trigger?.getAttribute('aria-expanded'),
+                starHidden: star?.getAttribute('aria-hidden'),
+                optCount: opts.length,
+                allLabeled: opts.every(o => Boolean(o.getAttribute('aria-label')) && o.getAttribute('aria-pressed') === 'false')
+            };
+        });
+        assert(
+            rateInitial.expanded === 'false' &&
+            rateInitial.starHidden === 'true' &&
+            rateInitial.optCount === 10 &&
+            rateInitial.allLabeled,
+            `Journey P FAILED: Rating controls initial ARIA state invalid: ${JSON.stringify(rateInitial)}`
+        );
+
+        await page.click('[aria-controls="rate-menu-101"]');
+        const rateExpandedOpen = await page.$eval('[aria-controls="rate-menu-101"]', el => el.getAttribute('aria-expanded'));
+        assert(rateExpandedOpen === 'true', `Journey P FAILED: Rating trigger aria-expanded is "${rateExpandedOpen}", expected "true"`);
+
+        await page.click('#rate-menu-101 button[data-rating="8"]');
+        await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('8 puan kaydedildi'));
+        const rateAfterSave = await page.evaluate(() => ({
+            expanded: document.querySelector('[aria-controls="rate-menu-101"]')?.getAttribute('aria-expanded'),
+            pressed8: document.querySelector('#rate-menu-101 button[data-rating="8"]')?.getAttribute('aria-pressed'),
+            pressed7: document.querySelector('#rate-menu-101 button[data-rating="7"]')?.getAttribute('aria-pressed')
+        }));
+        assert(
+            rateAfterSave.expanded === 'false' &&
+            rateAfterSave.pressed8 === 'true' &&
+            rateAfterSave.pressed7 === 'false',
+            `Journey P FAILED: Rating save ARIA state invalid: ${JSON.stringify(rateAfterSave)}`
+        );
+
+        await page.click('[aria-controls="rate-menu-101"]');
+        await page.click('#rate-menu-101 button[onclick*="removeRating"]');
+        await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('silindi'));
+        const rateAfterRemove = await page.evaluate(() => ({
+            expanded: document.querySelector('[aria-controls="rate-menu-101"]')?.getAttribute('aria-expanded'),
+            pressed8: document.querySelector('#rate-menu-101 button[data-rating="8"]')?.getAttribute('aria-pressed')
+        }));
+        assert(
+            rateAfterRemove.expanded === 'false' && rateAfterRemove.pressed8 === 'false',
+            `Journey P FAILED: Rating remove ARIA state invalid: ${JSON.stringify(rateAfterRemove)}`
+        );
+
+        // Watchlist toggle live announcement
+        await page.click('#modal-wl-btn');
+        await page.waitForFunction(() => {
+            const txt = document.getElementById('a11y-live-region')?.textContent || '';
+            return txt.includes('izleme listenize eklendi') || txt.includes('izleme listenizden çıkarıldı');
+        });
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+
+        // 6. Poster game guess & co-star search live announcements
+        await page.evaluate(() => {
+            currentGameMovie = { id: 101, title: 'Accessibility Inception', media_type: 'movie' };
+            gameAttempts = 0;
+            const opts = document.getElementById('game-options');
+            if (opts) opts.innerHTML = '<button type="button" id="test-game-opt">Accessibility Inception</button>';
+            const btn = document.getElementById('test-game-opt');
+            btn.focus();
+            makeGameGuess(999, btn);
+        });
+        await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('1. ipucu açıldı'));
+
+        await page.evaluate(() => {
+            const btn = document.getElementById('test-game-opt');
+            makeGameGuess(101, btn);
+        });
+        await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('Doğru bildin'));
+
+        await page.evaluate(async () => {
+            document.getElementById('actor1-input').value = 'Accessible Keanu';
+            document.getElementById('actor2-input').value = 'Accessible Carrie';
+            selectedActor1Id = 201;
+            selectedActor2Id = 202;
+            await findCommonMovies();
+        });
+        await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('ortak yapım bulundu'));
+
+        console.log('[PASS] Journey P: Centralized ARIA state helpers and live announcements verified across all target workflows');
+
+        // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
         // ==========================================
         console.log('\n--- Running Journey O: Zero Unhandled Page Errors ---');
