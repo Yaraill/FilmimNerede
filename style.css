@@ -215,6 +215,21 @@ body.light-theme .navbar.scrolled {
     max-width: 100%;
 }
 
+.theme-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    color: var(--text-color);
+    font-size: 1.2rem;
+    cursor: pointer;
+}
+
 .nav-links a {
     color: var(--text-muted);
     text-decoration: none;
@@ -1106,7 +1121,7 @@ body.light-theme .modal-content.glass {
     color: var(--accent-color);
     font-size: 1.6rem;
     margin-right: 15px;
-    animation: bounce 2.5s infinite;
+    animation: bounce 2s 2;
     text-shadow: 0 0 10px var(--accent-color);
 }
 
@@ -3438,15 +3453,18 @@ body.light-theme ::-webkit-scrollbar-thumb:hover {
 .menu-toggle {
     display: none;
     flex-direction: column;
-    justify-content: space-between;
-    width: 30px;
-    height: 21px;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 11.5px 7px;
     cursor: pointer;
     z-index: 1000;
 }
 .menu-toggle .bar {
     height: 3px;
-    width: 100%;
+    width: 30px;
     background-color: var(--text-color);
     border-radius: 3px;
     transition: all 0.3s ease;
@@ -3795,7 +3813,9 @@ body.light-theme .custom-year-error {
 button.menu-toggle {
     background: transparent;
     border: none;
-    padding: 0;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 11.5px 7px;
 }
 
 /* Favorite Actor Card Details Button Reset */
@@ -3890,6 +3910,9 @@ button.menu-toggle {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+    .video-bg-container {
+        display: none !important;
     }
 }
 

@@ -117,7 +117,7 @@
             <li><a href="/profilim" onclick="switchTab(event, 'profile')">Profilim</a></li>
             <li><a href="/oyunlar" onclick="switchTab(event, 'games')">Oyunlar 🎲</a></li>
             <li><a href="/imax" onclick="switchTab(event, 'imax')" class="imax-badge">IMAX</a></li>
-            <li><button type="button" onclick="toggleTheme()" id="themeToggleBtn" title="Açık Temaya Geç" aria-label="Açık Temaya Geç" aria-pressed="false" style="background:transparent; border:none; color:var(--text-color); font-size:1.2rem; cursor:pointer;"><i class="fas fa-sun" aria-hidden="true"></i></button></li>
+            <li><button type="button" class="theme-toggle-btn" onclick="toggleTheme()" id="themeToggleBtn" title="Açık Temaya Geç" aria-label="Açık Temaya Geç" aria-pressed="false"><i class="fas fa-sun" aria-hidden="true"></i></button></li>
         </ul>
     </nav>
 
@@ -976,7 +976,7 @@
     <!-- Footer (Alt Bilgi) -->
     <footer class="site-footer glass">
         <p>&copy; 2026 FilmimNerede - Geliştirici: Yaraill</p>
-        <p class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming provider data powered by JustWatch.</p>
+        <p class="tmdb-credit" lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming provider data powered by JustWatch.</p>
     </footer>
 
     <!-- Fragman Penceresi (Modal) -->
@@ -1163,7 +1163,7 @@
     <!-- Detaylar Penceresi (Modal) -->
     <div id="details-modal" class="modal details-modal-wrapper" onclick="closeDetails(event)" role="dialog" aria-modal="true" aria-labelledby="details-title" aria-hidden="true">
         <div id="ambilight-bg" class="ambilight-bg"></div>
-        <div id="video-bg-container" class="video-bg-container"></div>
+        <div id="video-bg-container" class="video-bg-container" aria-hidden="true" inert></div>
         <div class="details-content glass">
             <button type="button" class="close-btn" onclick="closeDetails(null, true)" aria-label="Kapat">&times;</button>
             <div id="details-backdrop" class="details-backdrop"></div>
@@ -1326,7 +1326,7 @@
     <script src="/js/runtime/providers.js?v=10" defer></script>
     <script src="/js/runtime/platform.js?v=16" defer></script>
     <script src="/js/runtime/search.js?v=8" defer></script>
-    <script src="/js/runtime/movie.js?v=21" defer></script>
+    <script src="/js/runtime/movie.js?v=22" defer></script>
     <script src="/js/runtime/actor.js?v=15" defer></script>
     <script src="/js/runtime/home.js?v=16" defer></script>
     <script src="/js/runtime/profile.js?v=30" defer></script>
