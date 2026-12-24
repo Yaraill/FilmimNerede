@@ -724,12 +724,14 @@ async function renderMovie(
 
             if (renderedCount > 0) {
                 const separator = document.createElement('span');
+                separator.setAttribute('aria-hidden', 'true');
                 separator.style.cssText = 'color:var(--text-muted);font-size:0.7rem;margin:0 5px;';
                 separator.textContent = '•';
                 genresContainer.appendChild(separator);
             }
 
-            const badge = document.createElement('span');
+            const badge = document.createElement('button');
+            badge.type = 'button';
             badge.className = 'genre-badge';
             badge.title = 'Bu türde ara';
             badge.textContent = genreName;
@@ -2345,6 +2347,7 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
             <div style="position:relative; width:100%; margin-top: 10px;">
                 <button
                     type="button"
+                    id="rate-btn-${item.id}"
                     onclick="toggleRateMenu(${item.id})"
                     class="btn-watchlist ${rateClass}"
                     aria-expanded="false"

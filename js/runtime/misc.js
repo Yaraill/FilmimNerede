@@ -342,6 +342,12 @@ async function startNewGame() {
     document.getElementById('clue-1').style.display = 'none';
     document.getElementById('clue-2').style.display = 'none';
     document.getElementById('game-poster').style.filter = 'blur(25px)';
+    const initialPosterBtn = document.getElementById('game-poster-btn');
+    if (initialPosterBtn) {
+        initialPosterBtn.disabled = true;
+        initialPosterBtn.onclick = null;
+        initialPosterBtn.setAttribute('aria-label', 'Film afişi tahmin edilene kadar kilitli');
+    }
     
     const overlayText = document.getElementById('game-overlay-text');
     if (overlayText) overlayText.style.display = 'none';
@@ -435,6 +441,12 @@ async function startNewGame() {
             posterUrl;
         posterEl.onclick = null;
         posterEl.style.cursor = 'default';
+        const posterBtn = document.getElementById('game-poster-btn');
+        if (posterBtn) {
+            posterBtn.disabled = true;
+            posterBtn.onclick = null;
+            posterBtn.setAttribute('aria-label', 'Film afişi tahmin edilene kadar kilitli');
+        }
 
         // İpuçlarını hazırla
         const releaseYear = currentGameMovie.release_date ? currentGameMovie.release_date.split('-')[0] : 'Bilinmiyor';
@@ -525,10 +537,16 @@ function makeGameGuess(guessedId, btn) {
         btn.style.background = '#4CAF50';
         btn.style.borderColor = '#4CAF50';
         document.getElementById('game-result').innerHTML = '<span style="color:#4CAF50"><i class="fas fa-check-circle"></i> Doğru Bildin!</span>';
-        document.getElementById('game-poster').style.filter = 'blur(0px)';
         const posterEl = document.getElementById('game-poster');
-        posterEl.style.cursor = 'pointer';
-        posterEl.onclick = () => openDetails(currentGameMovie.id, currentGameMovie.media_type || 'movie');
+        posterEl.style.filter = 'blur(0px)';
+        posterEl.onclick = null;
+        const posterBtn = document.getElementById('game-poster-btn');
+        if (posterBtn) {
+            const movieTitle = String(currentGameMovie.title || 'Film').trim();
+            posterBtn.disabled = false;
+            posterBtn.setAttribute('aria-label', `${movieTitle} detaylarını aç`);
+            posterBtn.onclick = () => openDetails(currentGameMovie.id, currentGameMovie.media_type || 'movie');
+        }
         
         document.getElementById('clue-1').style.display = 'inline-block';
         document.getElementById('clue-2').style.display = 'inline-block';
@@ -637,8 +655,14 @@ function makeGameGuess(guessedId, btn) {
             }
             const posterEl = document.getElementById('game-poster');
             posterEl.style.filter = 'blur(0px)';
-            posterEl.style.cursor = 'pointer';
-            posterEl.onclick = () => openDetails(currentGameMovie.id, currentGameMovie.media_type || 'movie');
+            posterEl.onclick = null;
+            const posterBtn = document.getElementById('game-poster-btn');
+            if (posterBtn) {
+                const movieTitle = String(currentGameMovie.title || 'Film').trim();
+                posterBtn.disabled = false;
+                posterBtn.setAttribute('aria-label', `${movieTitle} detaylarını aç`);
+                posterBtn.onclick = () => openDetails(currentGameMovie.id, currentGameMovie.media_type || 'movie');
+            }
             
             const overlayText = document.getElementById('game-overlay-text');
             if (overlayText) overlayText.style.display = 'none';
