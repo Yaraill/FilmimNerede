@@ -1832,12 +1832,19 @@ async function runAccessibilityTests() {
         console.log('\n--- Running Axe-Core Color-Contrast Regression (Dark & Light Themes) ---');
         async function assertZeroContrastViolations(label) {
             await page.waitForFunction(() => {
+                const styleLoaded = Array.from(document.styleSheets).some(s => s.href && s.href.includes('style.css'));
                 const activeTab = document.querySelector('.tab-content.active-tab');
                 const activeModal = document.querySelector('.modal.active');
                 const tabOk = !activeTab || parseFloat(getComputedStyle(activeTab).opacity) >= 0.99;
                 const modalOk = !activeModal || parseFloat(getComputedStyle(activeModal).opacity) >= 0.99;
-                return tabOk && modalOk;
+                const runningFinite = typeof document.getAnimations === 'function'
+                    ? document.getAnimations({ subtree: true }).some(a =>
+                        a.playState === 'running' && a.effect && a.effect.getTiming().iterations !== Infinity
+                    )
+                    : false;
+                return styleLoaded && tabOk && modalOk && !runningFinite;
             }, { timeout: 3000 });
+            await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
             const hasAxe = await page.evaluate(() => typeof window.axe !== 'undefined');
             if (!hasAxe) {
                 await page.addScriptTag({ content: axeSource });
@@ -1854,6 +1861,10 @@ async function runAccessibilityTests() {
         }
 
         for (const theme of ['dark', 'light']) {
+            await page.emulateMediaFeatures([
+                { name: 'prefers-reduced-motion', value: 'reduce' },
+                { name: 'prefers-color-scheme', value: theme }
+            ]);
             await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
             await new Promise(r => setTimeout(r, 400));
             await page.evaluate(t => {
@@ -1909,7 +1920,6 @@ async function runAccessibilityTests() {
                 }
             });
 
-            await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
             await page.goto(`http://127.0.0.1:${port}/imax.html`, { waitUntil: 'domcontentloaded' });
             await new Promise(r => setTimeout(r, 250));
             await page.evaluate(t => {
