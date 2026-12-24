@@ -81,6 +81,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (topModal.id === 'trailer-modal') {
                         closeTrailer(null, true);
                     } else if (topModal.id === 'details-modal') {
+                        if (typeof closeOpenRateMenus === 'function' && closeOpenRateMenus({ container: topModal.element, restoreFocus: true })) {
+                            return;
+                        }
                         closeDetails(null, true);
                     } else if (topModal.id === 'random-modal') {
                         closeRandom(null, true);

@@ -541,9 +541,100 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
     }
 }
 
+let rateMenuOutsideClickBound = false;
+
+function getRateMenuTrigger(id) {
+    return (
+        document.getElementById(`rate-btn-${id}`) ||
+        document.querySelector(`[aria-controls="rate-menu-${id}"]`) ||
+        document.getElementById(`rate-text-${id}`)?.closest('button') ||
+        null
+    );
+}
+
+function isRateMenuOpen(menu) {
+    return Boolean(menu && menu.style.display && menu.style.display !== 'none');
+}
+
+function closeRateMenu(id, { restoreFocus = false } = {}) {
+    const menu = document.getElementById(`rate-menu-${id}`);
+    const trigger = getRateMenuTrigger(id);
+    const wasOpen = isRateMenuOpen(menu);
+    if (menu) {
+        menu.style.display = 'none';
+    }
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', 'false');
+    }
+    if (restoreFocus && trigger && typeof trigger.focus === 'function') {
+        trigger.focus();
+    }
+    return wasOpen;
+}
+
+function closeOpenRateMenus({ container = document, restoreFocus = false } = {}) {
+    const scope = container || document;
+    const menus = scope.querySelectorAll('[id^="rate-menu-"]');
+    let closedAny = false;
+    let focusTarget = null;
+
+    menus.forEach(menu => {
+        if (!isRateMenuOpen(menu)) return;
+        const id = menu.id.replace(/^rate-menu-/, '');
+        const trigger = getRateMenuTrigger(id);
+        menu.style.display = 'none';
+        if (trigger) {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (!focusTarget) {
+                focusTarget = trigger;
+            }
+        }
+        closedAny = true;
+    });
+
+    if (closedAny && restoreFocus && focusTarget && typeof focusTarget.focus === 'function') {
+        focusTarget.focus();
+    }
+    return closedAny;
+}
+
+function handleRateMenuOutsideClick(event) {
+    const openMenus = Array.from(document.querySelectorAll('[id^="rate-menu-"]')).filter(isRateMenuOpen);
+    if (!openMenus.length) return;
+
+    openMenus.forEach(menu => {
+        const id = menu.id.replace(/^rate-menu-/, '');
+        const trigger = getRateMenuTrigger(id);
+        if (menu.contains(event.target) || (trigger && trigger.contains(event.target))) {
+            return;
+        }
+        closeRateMenu(id, { restoreFocus: false });
+    });
+}
+
+function ensureRateMenuOutsideClickListener() {
+    if (rateMenuOutsideClickBound) return;
+    document.addEventListener('click', handleRateMenuOutsideClick);
+    rateMenuOutsideClickBound = true;
+}
+
 function toggleRateMenu(id) {
     const menu = document.getElementById(`rate-menu-${id}`);
-    if (menu) menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+    if (!menu) return;
+    const trigger = getRateMenuTrigger(id);
+    const currentlyOpen = isRateMenuOpen(menu);
+
+    if (currentlyOpen) {
+        closeRateMenu(id, { restoreFocus: true });
+        return;
+    }
+
+    closeOpenRateMenus({ restoreFocus: false });
+    menu.style.display = 'flex';
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', 'true');
+    }
+    ensureRateMenuOutsideClickListener();
 }
 
 function saveRating(id, rating, mediaType = null) {
@@ -618,13 +709,12 @@ function saveRating(id, rating, mediaType = null) {
 
     const textSpan = document.getElementById(`rate-text-${safeId}`);
     if (textSpan) textSpan.innerText = `Puanım: ${safeRating}/10`;
-    const btn = textSpan ? textSpan.parentElement : null;
+    const btn = getRateMenuTrigger(safeId) || (textSpan ? textSpan.parentElement : null);
     if (btn) {
         btn.classList.add('active');
         btn.classList.remove('inactive');
     }
-    const menu = document.getElementById(`rate-menu-${safeId}`);
-    if (menu) menu.style.display = 'none';
+    closeRateMenu(safeId, { restoreFocus: true });
 }
 
 function removeRating(id, mediaType = null) {
@@ -695,13 +785,12 @@ function removeRating(id, mediaType = null) {
 
     const textSpan = document.getElementById(`rate-text-${safeId}`);
     if (textSpan) textSpan.innerText = "İzledim / Puan Ver";
-    const btn = textSpan ? textSpan.parentElement : null;
+    const btn = getRateMenuTrigger(safeId) || (textSpan ? textSpan.parentElement : null);
     if (btn) {
         btn.classList.remove('active');
         btn.classList.add('inactive');
     }
-    const menu = document.getElementById(`rate-menu-${safeId}`);
-    if (menu) menu.style.display = 'none';
+    closeRateMenu(safeId, { restoreFocus: true });
 }
 
 function renderRecentlyViewed(routeContext = null) {

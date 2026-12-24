@@ -78,7 +78,7 @@
     </style>
     <!-- Google Fonts: Modern ve okunaklı bir font (Inter) -->
     <!-- Kendi CSS dosyamız -->
-    <link rel="stylesheet" href="/style.css?v=82">
+    <link rel="stylesheet" href="/style.css?v=83">
     <!-- Font Awesome (İkonlar için) -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous"></noscript>
@@ -740,7 +740,9 @@
                         
                         <div id="game-container" style="display:none; text-align:center;">
                             <div class="game-poster-wrapper" style="position: relative; margin: 0 auto;">
-                                <img id="game-poster" src="/assets/placeholder.svg" class="game-poster-img" alt="Film Afişi">
+                                <button type="button" id="game-poster-btn" class="game-poster-btn" disabled aria-label="Film afişi tahmin edilene kadar kilitli">
+                                    <img id="game-poster" src="/assets/placeholder.svg" class="game-poster-img" alt="Film Afişi">
+                                </button>
                             </div>
                             
                             <div id="game-clues" class="game-clues-container">
@@ -790,7 +792,7 @@
         <section id="imax" class="tab-content">
             <div class="section-header">
                 <h2>Türkiye IMAX Salonları</h2>
-                <p>Türkiye'deki gerçek ve devasa IMAX perdelerinin bulunduğu iller. Harita üzerindeki noktalara tıklayabilir veya aşağıdaki salon listesini inceleyebilirsiniz.</p>
+                <p>Türkiye'deki gerçek ve devasa IMAX perdelerinin bulunduğu iller. Aşağıdaki şehir kartlarını ve özet tabloyu inceleyerek tüm salonları görebilirsiniz.</p>
                 <p class="imax-direct-answer">Türkiye'deki 11 IMAX salonu İstanbul, Ankara, İzmir, Bursa ve Adana'nın beş büyük kentinde bulunur. Kentlerdeki dağılım sırasıyla 5, 3, 1, 1 ve 1 salon şeklindedir. 4 IMAX Lazer, 7 Dijital IMAX teknolojisi sunan bu salonları ücretsiz karşılaştırabilir, ilçelerini ve sinema seçeneklerini inceleyebilirsiniz.</p>
             </div>
             
@@ -892,7 +894,7 @@
             <div class="imax-geo-section">
                 <h2>Türkiye'de Kaç Tane IMAX Salonu Var?</h2>
                 <p>Türkiye'de toplam 11 IMAX salonu bulunur: 5'i İstanbul'da, 3'ü Ankara'da, 1'i İzmir'de, 1'i Bursa'da ve 1'i Adana'dadır.</p>
-                <div class="imax-table-wrapper">
+                <div class="imax-table-wrapper" tabindex="0" role="region" aria-label="Türkiye IMAX salonları özet tablosu">
                     <table class="imax-summary-table">
                         <caption>Türkiye'deki 11 IMAX Salonunun İl, Sinema, İlçe ve Teknoloji Bilgileri</caption>
                         <thead>
@@ -1208,7 +1210,7 @@
                 <img id="actor-profile-img" src="/assets/placeholder.svg" alt="Oyuncu Profili" style="width: 150px; height: 225px; object-fit: cover; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.5);">
                 <div style="flex:1;">
                     <h2 id="actor-name" style="margin:0 0 10px 0; font-size: 2rem;">Oyuncu Detayları</h2>
-                    <p id="actor-bio" style="font-size: 0.95rem; line-height: 1.5; color: #ccc; max-height: 100px; overflow-y: auto; padding-right: 10px;"></p>
+                    <p id="actor-bio" tabindex="0" role="region" aria-label="Oyuncu biyografisi" style="font-size: 0.95rem; line-height: 1.5; color: #ccc; max-height: 100px; overflow-y: auto; padding-right: 10px;"></p>
                     <div style="margin-top: 15px; display: flex; gap: 10px;">
                         <span id="actor-bday" style="font-size: 0.9rem; color: #aaa;"><i class="fas fa-birthday-cake" aria-hidden="true"></i> </span>
                         <span id="actor-place" style="font-size: 0.9rem; color: #aaa;"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> </span>
@@ -1326,13 +1328,13 @@
     <script src="/js/runtime/providers.js?v=10" defer></script>
     <script src="/js/runtime/platform.js?v=16" defer></script>
     <script src="/js/runtime/search.js?v=8" defer></script>
-    <script src="/js/runtime/movie.js?v=21" defer></script>
+    <script src="/js/runtime/movie.js?v=22" defer></script>
     <script src="/js/runtime/actor.js?v=14" defer></script>
     <script src="/js/runtime/home.js?v=15" defer></script>
-    <script src="/js/runtime/profile.js?v=29" defer></script>
+    <script src="/js/runtime/profile.js?v=30" defer></script>
     <script src="/js/runtime/importer.js?v=6" defer></script>
-    <script src="/js/runtime/misc.js?v=16" defer></script>
-    <script src="/app.js?v=83" defer></script>
+    <script src="/js/runtime/misc.js?v=17" defer></script>
+    <script src="/app.js?v=84" defer></script>
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

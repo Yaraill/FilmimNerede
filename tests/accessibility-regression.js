@@ -1825,6 +1825,209 @@ async function runAccessibilityTests() {
         console.log('[PASS] Blocker 4: Real movie-card keyboard watchlist toggle keeps localStorage, visual and ARIA state synchronized');
 
         // ==========================================
+        // JOURNEY P: NATIVE BUTTONS, RATING MENU, POSTER GAME, SCROLL REGIONS & IMAX MAP
+        // ==========================================
+        console.log('\n--- Running Journey P: Native Buttons, Rating Menu, Poster Game, Scroll Regions & IMAX Map ---');
+
+        // P1: Genre badge native button + keyboard activation (Enter & Space)
+        await page.evaluate(() => openDetails(101, 'movie'));
+        await page.waitForFunction(() => document.getElementById('details-modal')?.classList.contains('active') && document.querySelector('#details-modal .genre-badge') !== null);
+
+        const genreBadgesInfo = await page.evaluate(() => {
+            const badges = Array.from(document.querySelectorAll('#details-modal .genre-badge'));
+            return badges.map(el => ({
+                tagName: el.tagName,
+                type: el.getAttribute('type'),
+                text: el.textContent.trim()
+            }));
+        });
+        assert(genreBadgesInfo.length > 0, 'Journey P FAILED: No .genre-badge rendered in details-modal');
+        genreBadgesInfo.forEach((b, i) => {
+            assert(b.tagName === 'BUTTON', `Journey P FAILED: .genre-badge[${i}] is ${b.tagName}, expected BUTTON`);
+            assert(b.type === 'button', `Journey P FAILED: .genre-badge[${i}] type is "${b.type}", expected "button"`);
+        });
+
+        // P2: Rating menu aria-expanded, Escape dismissal (keeps details-modal open & restores focus), outside click, saveRating & removeRating focus restoration
+        const rateInit = await page.evaluate(() => {
+            const btn = document.getElementById('rate-btn-101');
+            const menu = document.getElementById('rate-menu-101');
+            return {
+                hasBtn: Boolean(btn),
+                type: btn?.getAttribute('type'),
+                ariaExpanded: btn?.getAttribute('aria-expanded'),
+                ariaControls: btn?.getAttribute('aria-controls'),
+                menuDisplay: menu?.style.display
+            };
+        });
+        assert(rateInit.hasBtn, 'Journey P FAILED: #rate-btn-101 not found');
+        assert(rateInit.type === 'button', `Journey P FAILED: #rate-btn-101 type is "${rateInit.type}"`);
+        assert(rateInit.ariaExpanded === 'false', `Journey P FAILED: initial aria-expanded is "${rateInit.ariaExpanded}"`);
+        assert(rateInit.ariaControls === 'rate-menu-101', `Journey P FAILED: aria-controls is "${rateInit.ariaControls}"`);
+
+        await page.focus('#rate-btn-101');
+        await page.keyboard.press('Enter');
+        const rateOpened = await page.evaluate(() => ({
+            ariaExpanded: document.getElementById('rate-btn-101')?.getAttribute('aria-expanded'),
+            menuDisplay: document.getElementById('rate-menu-101')?.style.display
+        }));
+        assert(rateOpened.ariaExpanded === 'true', `Journey P FAILED: aria-expanded after open is "${rateOpened.ariaExpanded}"`);
+        assert(rateOpened.menuDisplay === 'flex', `Journey P FAILED: rate menu display after open is "${rateOpened.menuDisplay}"`);
+
+        // Move focus into the menu, then press Escape: only rate menu should close, details-modal stays open, focus returns to trigger
+        await page.focus('#rate-menu-101 button');
+        await page.keyboard.press('Escape');
+        const afterEscape = await page.evaluate(() => ({
+            detailsActive: document.getElementById('details-modal')?.classList.contains('active'),
+            ariaExpanded: document.getElementById('rate-btn-101')?.getAttribute('aria-expanded'),
+            menuDisplay: document.getElementById('rate-menu-101')?.style.display,
+            activeId: document.activeElement?.id
+        }));
+        assert(afterEscape.detailsActive === true, 'Journey P FAILED: Escape closed details-modal instead of only rate-menu');
+        assert(afterEscape.menuDisplay === 'none', `Journey P FAILED: rate-menu stayed open after Escape ("${afterEscape.menuDisplay}")`);
+        assert(afterEscape.ariaExpanded === 'false', `Journey P FAILED: aria-expanded stayed "${afterEscape.ariaExpanded}" after Escape`);
+        assert(afterEscape.activeId === 'rate-btn-101', `Journey P FAILED: Escape did not restore focus to #rate-btn-101 (got "${afterEscape.activeId}")`);
+
+        // Re-open menu and test outside click closes menu and resets aria-expanded
+        await page.keyboard.press('Space');
+        assert(await page.$eval('#rate-btn-101', el => el.getAttribute('aria-expanded')) === 'true', 'Journey P FAILED: Space did not re-open rate menu');
+        await page.click('#details-title');
+        const afterOutsideClick = await page.evaluate(() => ({
+            ariaExpanded: document.getElementById('rate-btn-101')?.getAttribute('aria-expanded'),
+            menuDisplay: document.getElementById('rate-menu-101')?.style.display
+        }));
+        assert(afterOutsideClick.menuDisplay === 'none', 'Journey P FAILED: outside click did not close rate menu');
+        assert(afterOutsideClick.ariaExpanded === 'false', 'Journey P FAILED: outside click did not reset aria-expanded');
+
+        // Re-open menu, activate saveRating via keyboard, verify focus returns to trigger
+        await page.focus('#rate-btn-101');
+        await page.keyboard.press('Enter');
+        await page.focus('#rate-menu-101 button[aria-label="8 puan ver"]');
+        await page.keyboard.press('Enter');
+        const afterSaveRating = await page.evaluate(() => ({
+            menuDisplay: document.getElementById('rate-menu-101')?.style.display,
+            ariaExpanded: document.getElementById('rate-btn-101')?.getAttribute('aria-expanded'),
+            activeId: document.activeElement?.id,
+            rateText: document.getElementById('rate-text-101')?.textContent.trim()
+        }));
+        assert(afterSaveRating.menuDisplay === 'none', 'Journey P FAILED: saveRating did not close rate menu');
+        assert(afterSaveRating.ariaExpanded === 'false', 'Journey P FAILED: saveRating did not set aria-expanded="false"');
+        assert(afterSaveRating.activeId === 'rate-btn-101', `Journey P FAILED: saveRating did not restore focus (got "${afterSaveRating.activeId}")`);
+        assert(afterSaveRating.rateText.includes('8/10'), `Journey P FAILED: saveRating did not update text ("${afterSaveRating.rateText}")`);
+
+        // Re-open menu, activate removeRating via keyboard, verify focus returns to trigger
+        await page.keyboard.press('Enter');
+        await page.focus('#rate-menu-101 button:last-of-type');
+        await page.keyboard.press('Enter');
+        const afterRemoveRating = await page.evaluate(() => ({
+            menuDisplay: document.getElementById('rate-menu-101')?.style.display,
+            ariaExpanded: document.getElementById('rate-btn-101')?.getAttribute('aria-expanded'),
+            activeId: document.activeElement?.id,
+            rateText: document.getElementById('rate-text-101')?.textContent.trim()
+        }));
+        assert(afterRemoveRating.menuDisplay === 'none', 'Journey P FAILED: removeRating did not close rate menu');
+        assert(afterRemoveRating.ariaExpanded === 'false', 'Journey P FAILED: removeRating did not set aria-expanded="false"');
+        assert(afterRemoveRating.activeId === 'rate-btn-101', `Journey P FAILED: removeRating did not restore focus (got "${afterRemoveRating.activeId}")`);
+        assert(afterRemoveRating.rateText.includes('Puan Ver'), `Journey P FAILED: removeRating did not reset text ("${afterRemoveRating.rateText}")`);
+
+        // Activate genre-badge with Space (closes details-modal and searches by genre)
+        await page.focus('#details-modal .genre-badge');
+        assert(await page.evaluate(() => document.activeElement?.classList.contains('genre-badge')), 'Journey P FAILED: .genre-badge did not receive keyboard focus');
+        await page.keyboard.press('Space');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+        const genreSearchTriggered = await page.evaluate(() => ({
+            platformActive: document.getElementById('platform')?.classList.contains('active-tab'),
+            genreFilterValue: document.getElementById('genreFilter')?.value
+        }));
+        assert(genreSearchTriggered.platformActive === true, 'Journey P FAILED: Space on .genre-badge did not switch to platform tab');
+        assert(genreSearchTriggered.genreFilterValue === '28', `Journey P FAILED: Space on .genre-badge did not set genreFilter to "28" (got "${genreSearchTriggered.genreFilterValue}")`);
+
+        // P3: Poster Game native button disabled while blurred, enabled on reveal, activates details on Enter
+        await page.click('.nav-links a[onclick*="games"]');
+        await page.waitForFunction(() => document.getElementById('games')?.classList.contains('active-tab'));
+        await page.click('#game-start-btn');
+        await page.waitForFunction(() => document.getElementById('game-container')?.style.display === 'block' && document.querySelectorAll('#game-options button').length > 0);
+
+        const posterBeforeGuess = await page.evaluate(() => {
+            const btn = document.getElementById('game-poster-btn');
+            const img = document.getElementById('game-poster');
+            return {
+                tagName: btn?.tagName,
+                type: btn?.getAttribute('type'),
+                disabled: btn?.disabled,
+                containsImg: Boolean(btn && img && btn.contains(img)),
+                imgHasOnclick: img?.onclick !== null
+            };
+        });
+        assert(posterBeforeGuess.tagName === 'BUTTON' && posterBeforeGuess.type === 'button', 'Journey P FAILED: #game-poster-btn must be a native <button type="button">');
+        assert(posterBeforeGuess.disabled === true, 'Journey P FAILED: #game-poster-btn must be disabled while poster is blurred');
+        assert(posterBeforeGuess.containsImg === true, 'Journey P FAILED: #game-poster-btn must wrap #game-poster');
+        assert(posterBeforeGuess.imgHasOnclick === false, 'Journey P FAILED: #game-poster img should not have onclick');
+
+        // Guess the correct movie to reveal the poster
+        await page.evaluate(() => {
+            const buttons = Array.from(document.querySelectorAll('#game-options button'));
+            const correctBtn = buttons.find(b => b.innerText.trim() === currentGameMovie.title);
+            if (correctBtn) correctBtn.click();
+        });
+        const posterAfterReveal = await page.evaluate(() => {
+            const btn = document.getElementById('game-poster-btn');
+            return {
+                disabled: btn?.disabled,
+                ariaLabel: btn?.getAttribute('aria-label') || ''
+            };
+        });
+        assert(posterAfterReveal.disabled === false, 'Journey P FAILED: #game-poster-btn must be enabled after reveal');
+        assert(posterAfterReveal.ariaLabel.includes('detaylarını aç'), `Journey P FAILED: #game-poster-btn aria-label is "${posterAfterReveal.ariaLabel}"`);
+
+        await page.focus('#game-poster-btn');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.getElementById('details-modal')?.classList.contains('active'));
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+
+        // P4: Scrollable regions (.imax-table-wrapper and #actor-bio) & decorative IMAX map + copy
+        await page.click('.nav-links a[onclick*="imax"]');
+        await page.waitForFunction(() => document.getElementById('imax')?.classList.contains('active-tab'));
+        await page.waitForFunction(() => document.querySelector('#imax-map-container svg') !== null);
+
+        const imaxState = await page.evaluate(() => {
+            const intro = document.querySelector('#imax .section-header p')?.textContent || '';
+            const svg = document.querySelector('#imax-map-container svg');
+            const wrapper = document.querySelector('#imax .imax-table-wrapper');
+            return {
+                intro,
+                svgAriaHidden: svg?.getAttribute('aria-hidden'),
+                pinLabelCount: svg ? svg.querySelectorAll('.pin-label').length : -1,
+                wrapperTabindex: wrapper?.getAttribute('tabindex'),
+                wrapperRole: wrapper?.getAttribute('role'),
+                wrapperAriaLabel: wrapper?.getAttribute('aria-label') || ''
+            };
+        });
+        assert(!imaxState.intro.includes('noktalara tıklayabilir'), `Journey P FAILED: IMAX intro still instructs clicking map dots: "${imaxState.intro}"`);
+        assert(imaxState.svgAriaHidden === 'true', `Journey P FAILED: IMAX SVG aria-hidden is "${imaxState.svgAriaHidden}"`);
+        assert(imaxState.pinLabelCount === 0, `Journey P FAILED: turkey-inline.svg still has ${imaxState.pinLabelCount} .pin-label hover tooltips`);
+        assert(imaxState.wrapperTabindex === '0', `Journey P FAILED: .imax-table-wrapper tabindex is "${imaxState.wrapperTabindex}"`);
+        assert(imaxState.wrapperRole === 'region', `Journey P FAILED: .imax-table-wrapper role is "${imaxState.wrapperRole}"`);
+        assert(imaxState.wrapperAriaLabel.length > 0, 'Journey P FAILED: .imax-table-wrapper missing aria-label');
+
+        await page.focus('#imax .imax-table-wrapper');
+        assert(await page.evaluate(() => document.activeElement?.classList.contains('imax-table-wrapper')), 'Journey P FAILED: .imax-table-wrapper did not receive keyboard focus');
+
+        const actorBioState = await page.evaluate(() => {
+            const bio = document.getElementById('actor-bio');
+            return {
+                tabindex: bio?.getAttribute('tabindex'),
+                role: bio?.getAttribute('role'),
+                ariaLabel: bio?.getAttribute('aria-label') || ''
+            };
+        });
+        assert(actorBioState.tabindex === '0', `Journey P FAILED: #actor-bio tabindex is "${actorBioState.tabindex}"`);
+        assert(actorBioState.role === 'region', `Journey P FAILED: #actor-bio role is "${actorBioState.role}"`);
+        assert(actorBioState.ariaLabel.length > 0, 'Journey P FAILED: #actor-bio missing aria-label');
+
+        console.log('[PASS] Journey P: Native buttons, rating menu Escape/outside-click/focus, Poster Game button, scrollable regions, and decorative IMAX map verified');
+
+        // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
         // ==========================================
         console.log('\n--- Running Journey O: Zero Unhandled Page Errors ---');
