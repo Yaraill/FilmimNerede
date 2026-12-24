@@ -529,21 +529,28 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
     }
 
     if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
-        loadProfile();
-    }
-
-    if (typeof loadSmartRecommendations === 'function') {
-        const homeTab = document.getElementById('now-playing');
-        const profileRecs = document.getElementById('profile-smart-recs');
-        if ((homeTab && homeTab.classList.contains('active-tab')) || (profileRecs && profileRecs.classList.contains('active-tab'))) {
-            loadSmartRecommendations();
-        }
+        refreshProfileWatchStats(lastProfileRouteContext);
+        renderProfileCollectionSection('watchlist', lastProfileRouteContext);
     }
 }
 
 function toggleRateMenu(id) {
     const menu = document.getElementById(`rate-menu-${id}`);
     if (menu) menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+}
+
+// Kart ızgaralarını yeniden çizmeden puan rozetlerini günceller; her kart kendi medya türünün puanını okur.
+function syncProfileUserRatingBadges(safeId) {
+    const savedRatings = getMovieRatingsSnapshot();
+    const cards = document.querySelectorAll(
+        `#watchlist-grid .movie-card[data-media-id="${safeId}"], #recently-viewed-grid .movie-card[data-media-id="${safeId}"]`
+    );
+    cards.forEach(card => {
+        card.querySelector('.card-user-rating')?.remove();
+        const userRating = getUserRatingForMedia(savedRatings, safeId, card.dataset.mediaType);
+        card.querySelector('.movie-poster')
+            ?.insertAdjacentHTML('afterend', buildCardUserRatingHtml(userRating));
+    });
 }
 
 function saveRating(id, rating, mediaType = null) {
@@ -604,15 +611,24 @@ function saveRating(id, rating, mediaType = null) {
         }
     }
 
-    if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
-        loadProfile();
+    const profileTab = document.getElementById('profile');
+    const isProfileActive = Boolean(profileTab && profileTab.classList.contains('active-tab'));
+    if (isProfileActive) {
+        refreshProfileWatchStats(lastProfileRouteContext);
+        renderProfileCollectionSection('rated', lastProfileRouteContext);
+        syncProfileUserRatingBadges(safeId);
     }
 
     if (typeof loadSmartRecommendations === 'function') {
         const homeTab = document.getElementById('now-playing');
         const profileRecs = document.getElementById('profile-smart-recs');
-        if ((homeTab && homeTab.classList.contains('active-tab')) || (profileRecs && profileRecs.classList.contains('active-tab'))) {
-            loadSmartRecommendations();
+        const isHomeActive = Boolean(homeTab && homeTab.classList.contains('active-tab'));
+        const isProfileRecsActive = Boolean((!profileTab || isProfileActive) && profileRecs && profileRecs.classList.contains('active-tab'));
+        if (isHomeActive || isProfileRecsActive) {
+            loadSmartRecommendations(
+                isProfileRecsActive ? lastProfileRouteContext : null,
+                isProfileRecsActive && isProfileActive ? 'profile' : null
+            );
         }
     }
 
@@ -681,15 +697,24 @@ function removeRating(id, mediaType = null) {
         try { localStorage.setItem('ratedMovies', JSON.stringify(ratedMovies)); } catch (e) {}
     }
 
-    if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
-        loadProfile();
+    const profileTab = document.getElementById('profile');
+    const isProfileActive = Boolean(profileTab && profileTab.classList.contains('active-tab'));
+    if (isProfileActive) {
+        refreshProfileWatchStats(lastProfileRouteContext);
+        renderProfileCollectionSection('rated', lastProfileRouteContext);
+        syncProfileUserRatingBadges(safeId);
     }
 
     if (typeof loadSmartRecommendations === 'function') {
         const homeTab = document.getElementById('now-playing');
         const profileRecs = document.getElementById('profile-smart-recs');
-        if ((homeTab && homeTab.classList.contains('active-tab')) || (profileRecs && profileRecs.classList.contains('active-tab'))) {
-            loadSmartRecommendations();
+        const isHomeActive = Boolean(homeTab && homeTab.classList.contains('active-tab'));
+        const isProfileRecsActive = Boolean((!profileTab || isProfileActive) && profileRecs && profileRecs.classList.contains('active-tab'));
+        if (isHomeActive || isProfileRecsActive) {
+            loadSmartRecommendations(
+                isProfileRecsActive ? lastProfileRouteContext : null,
+                isProfileRecsActive && isProfileActive ? 'profile' : null
+            );
         }
     }
 
@@ -1223,6 +1248,12 @@ function writeProfileBackupData(data) {
         keysToWrite.forEach(key => {
             localStorage.setItem(key, JSON.stringify(data[key]));
         });
+        if (
+            typeof clearSmartRecommendationsCache === 'function' &&
+            (Object.hasOwn(data, 'ratedMovies') || Object.hasOwn(data, 'movieRatings'))
+        ) {
+            clearSmartRecommendationsCache();
+        }
     } catch (error) {
         keysToWrite.forEach(key => {
             try {
@@ -1958,6 +1989,14 @@ function syncWatchlistProviderScanBar({
     }
 }
 
+const profileTurkishCollator = (typeof Intl !== 'undefined' && typeof Intl.Collator === 'function')
+    ? new Intl.Collator('tr')
+    : null;
+
+function compareProfileTitles(a, b) {
+    return profileTurkishCollator ? profileTurkishCollator.compare(a, b) : a.localeCompare(b, 'tr');
+}
+
 function getProfileItemYearNumber(item) {
     const raw = String(item?.release_date || item?.first_air_date || '').trim();
     const match = /^(\d{4})/.exec(raw);
@@ -2112,46 +2151,50 @@ function filterAndSortProfileItems(rawItems, section, savedRatings) {
     const filtered = state.media === 'all'
         ? providerMatched
         : providerMatched.filter(entry => entry.mediaType === state.media);
-    const providerFiltered = filtered;
+    const sortMode = state.sort;
+    let sortedEntries = filtered;
 
-    providerFiltered.sort((a, b) => {
-        if (state.sort === 'rating-desc') {
-            const ra = getProfileItemRatingValue(a.item, a.mediaType, savedRatings);
-            const rb = getProfileItemRatingValue(b.item, b.mediaType, savedRatings);
-            if (rb !== ra) return rb - ra;
-            return b.index - a.index;
+    if (filtered.length > 1) {
+        if (sortMode === 'rating-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemRatingValue(entry.item, entry.mediaType, savedRatings) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'rating-asc') {
+            sortedEntries = filtered
+                .map(entry => {
+                    const rating = getProfileItemRatingValue(entry.item, entry.mediaType, savedRatings);
+                    return { entry, key: rating < 0 ? 999 : rating };
+                })
+                .sort((a, b) => (a.key - b.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'title-asc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: String(entry.item?.title || entry.item?.name || '').trim() }))
+                .sort((a, b) => compareProfileTitles(a.key, b.key))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'year-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemYearNumber(entry.item) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'year-asc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemYearNumber(entry.item) || 9999 }))
+                .sort((a, b) => (a.key - b.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'score-desc' || sortMode === 'tmdb-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemScore(entry.item) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else {
+            sortedEntries.sort((a, b) => b.index - a.index);
         }
-        if (state.sort === 'rating-asc') {
-            const ra = getProfileItemRatingValue(a.item, a.mediaType, savedRatings);
-            const rb = getProfileItemRatingValue(b.item, b.mediaType, savedRatings);
-            const normA = ra < 0 ? 999 : ra;
-            const normB = rb < 0 ? 999 : rb;
-            if (normA !== normB) return normA - normB;
-            return b.index - a.index;
-        }
-        if (state.sort === 'title-asc') {
-            const ta = String(a.item?.title || a.item?.name || '').trim();
-            const tb = String(b.item?.title || b.item?.name || '').trim();
-            return ta.localeCompare(tb, 'tr');
-        }
-        if (state.sort === 'year-desc') {
-            return getProfileItemYearNumber(b.item) - getProfileItemYearNumber(a.item) || (b.index - a.index);
-        }
-        if (state.sort === 'year-asc') {
-            const ya = getProfileItemYearNumber(a.item) || 9999;
-            const yb = getProfileItemYearNumber(b.item) || 9999;
-            return ya - yb || (b.index - a.index);
-        }
-        if (state.sort === 'score-desc' || state.sort === 'tmdb-desc') {
-            const va = getProfileItemScore(a.item);
-            const vb = getProfileItemScore(b.item);
-            return vb - va || (b.index - a.index);
-        }
-        return b.index - a.index;
-    });
+    }
 
     return {
-        entries: providerFiltered,
+        entries: sortedEntries,
         totalCount: indexed.length,
         queryMatchedCount: countSource.length,
         movieCount,
@@ -2570,22 +2613,11 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     }
 }
 
-function loadProfile(routeContext = null, { refreshCollectionSections = true, persistTrackedTvRuntime = true } = {}) {
+function renderFavoriteActorsSection() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-    if (routeContext) {
-        lastProfileRouteContext = routeContext;
-    } else if (!lastProfileRouteContext ||
-        lastProfileRouteContext.signal?.aborted ||
-        (typeof isRouteContextCurrent === 'function' &&
-            !isRouteContextCurrent(lastProfileRouteContext, 'profile'))) {
-        lastProfileRouteContext = null;
-    }
-    if (refreshCollectionSections) {
-        renderTvTrackerSection();
-        renderSavedSharedListsSection();
-    }
-    refreshProfileWatchStats(routeContext, persistTrackedTvRuntime);
     const actorsGrid = document.getElementById('favorite-actors-grid');
+    if (!actorsGrid) return;
+
     let favoriteActors = [];
 
     try {
@@ -2595,14 +2627,6 @@ function loadProfile(routeContext = null, { refreshCollectionSections = true, pe
         console.warn('Favorite actors okunamadı:', error);
     }
 
-    // Render Recently Viewed
-    renderRecentlyViewed(routeContext);
-
-    // Render Watchlist & Rated with search/filter/sort/28-item pagination & lazy visible providers
-    renderProfileCollectionSection('watchlist', routeContext);
-    renderProfileCollectionSection('rated', routeContext);
-    
-    // Render Actors
     const validFavoriteActors =
         favoriteActors.filter(
             actor =>
@@ -2785,8 +2809,40 @@ function loadProfile(routeContext = null, { refreshCollectionSections = true, pe
             }
         );
     }
-    
-    if (typeof loadSmartRecommendations === 'function') {
+}
+
+function loadProfile(routeContext = null, { refreshCollectionSections = true, persistTrackedTvRuntime = true } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    if (routeContext) {
+        lastProfileRouteContext = routeContext;
+    } else if (!lastProfileRouteContext ||
+        lastProfileRouteContext.signal?.aborted ||
+        (typeof isRouteContextCurrent === 'function' &&
+            !isRouteContextCurrent(lastProfileRouteContext, 'profile'))) {
+        lastProfileRouteContext = null;
+    }
+    if (refreshCollectionSections) {
+        renderTvTrackerSection();
+        renderSavedSharedListsSection();
+    }
+    refreshProfileWatchStats(routeContext, persistTrackedTvRuntime);
+
+    // Render Recently Viewed
+    renderRecentlyViewed(routeContext);
+
+    // Render Watchlist & Rated with search/filter/sort/28-item pagination & lazy visible providers
+    renderProfileCollectionSection('watchlist', routeContext);
+    renderProfileCollectionSection('rated', routeContext);
+
+    // Render Actors
+    renderFavoriteActorsSection();
+
+    const profileRecs = document.getElementById('profile-smart-recs');
+    if (
+        typeof loadSmartRecommendations === 'function' &&
+        profileRecs &&
+        profileRecs.classList.contains('active-tab')
+    ) {
         loadSmartRecommendations(routeContext, 'profile');
     }
 }
