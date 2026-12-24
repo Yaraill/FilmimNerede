@@ -5,6 +5,7 @@ let curatedCollectionsRenderToken = 0;
 
 const HOME_TRENDING_ACTORS_CONCURRENCY = 3;
 const HOME_TRENDING_ACTORS_STAGE1_PAGES = 3;
+const HOME_TRENDING_ACTORS_LIMIT = 20;
 const HOME_COLLECTION_CONCURRENCY = 4;
 const HOME_INITIAL_COLLECTION_COUNT = 6;
 
@@ -275,6 +276,62 @@ function waitForHomeDeferredStage(
         } else {
             timerId = setTimeout(finish, fallbackDelayMs);
         }
+    });
+}
+
+/**
+ * Waits for genuine user interaction on #curated-collections-list before
+ * loading stage-2 collections, ignoring programmatic scrollLeft updates.
+ */
+function waitForCuratedCollectionsInteraction(container = null, signal = null) {
+    if (signal?.aborted) {
+        return Promise.reject(createHomeAbortError());
+    }
+    if (!container) {
+        return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const interactionEvents = [
+            'pointerenter',
+            'pointerdown',
+            'touchstart',
+            'wheel',
+            'focusin',
+            'keydown'
+        ];
+
+        const cleanup = () => {
+            interactionEvents.forEach(evt => {
+                container.removeEventListener(evt, onInteract);
+            });
+            if (signal) {
+                signal.removeEventListener('abort', onAbort);
+            }
+        };
+
+        const onInteract = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve();
+        };
+
+        const onAbort = () => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(createHomeAbortError());
+        };
+
+        if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        interactionEvents.forEach(evt => {
+            container.addEventListener(evt, onInteract, { once: true, passive: true });
+        });
     });
 }
 
@@ -1017,16 +1074,24 @@ async function fetchTrendingActorsData(
     const stage1Successful =
         stage1Results.filter(result => result?.ok);
 
+    const stage1Actors =
+        stage1Successful.length > 0
+            ? filterValidTrendingActors(stage1Successful)
+            : [];
+
     if (
-        stage1Successful.length > 0 &&
+        stage1Actors.length > 0 &&
         typeof notifyStage1 === 'function' &&
         !signal?.aborted
     ) {
-        const partialActors =
-            filterValidTrendingActors(stage1Successful);
-        if (partialActors.length > 0) {
-            notifyStage1(partialActors);
+        notifyStage1(stage1Actors);
+    }
+
+    if (stage1Actors.length >= HOME_TRENDING_ACTORS_LIMIT) {
+        if (signal?.aborted) {
+            throw createHomeAbortError();
         }
+        return stage1Actors;
     }
 
     if (deferControl?.shouldDefer && !signal?.aborted) {
@@ -1710,7 +1775,8 @@ async function loadNowPlaying(routeContext = null, expectedPage = null) {
                 movie?.id,
                 'movie',
                 null,
-                routeContext
+                routeContext,
+                { deferUntilVisible: true }
             );
         });
     } catch (error) {
@@ -2423,10 +2489,9 @@ async function loadCuratedCollections(
         );
 
         if (routeContext && !deferredAllCached) {
-            await waitForHomeDeferredStage(
+            await waitForCuratedCollectionsInteraction(
                 container,
-                routeContext.signal,
-                { idleTimeoutMs: 500, fallbackDelayMs: 150 }
+                routeContext.signal
             );
             if (!isStillValid()) {
                 return;

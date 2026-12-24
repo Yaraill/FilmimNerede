@@ -1175,7 +1175,14 @@ async function renderMovie(
                     ? fullData.videos.results
                     : [];
 
+            const prefersReducedMotion =
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia(
+                    '(prefers-reduced-motion: reduce)'
+                ).matches;
+
             if (
+                !prefersReducedMotion &&
                 window.innerWidth > 768 &&
                 videoBgContainer &&
                 backgroundVideos.length > 0

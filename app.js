@@ -243,27 +243,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 });
 
+const GENRES_CACHE_STORAGE_KEY = 'filmimnerede_genres_cache_v1';
+const GENRES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
 async function loadGenres() {
     try {
-        const [
-            movieRes,
-            tvRes
-        ] =
-            await Promise.all([
-                fetch(
-                    `${BASE_URL}/genre/movie/list?language=tr-TR`
-                ),
-                fetch(
-                    `${BASE_URL}/genre/tv/list?language=tr-TR`
-                )
-            ]);
-
-        const movieData =
-            await movieRes.json();
-
-        const tvData =
-            await tvRes.json();
-
         const normalizeGenres =
             value => {
                 const genres =
@@ -300,6 +284,183 @@ async function loadGenres() {
                     .filter(Boolean);
             };
 
+        const applyGenres = (movieGenres, tvGenres) => {
+            window.genresCache = {
+                movie:
+                    movieGenres,
+                tv:
+                    tvGenres
+            };
+
+            genreMap = {};
+
+            movieGenres.forEach(
+                genre => {
+                    genreMap[
+                        genre.id
+                    ] =
+                        genre.name;
+                }
+            );
+
+            tvGenres.forEach(
+                genre => {
+                    genreMap[
+                        genre.id
+                    ] =
+                        genre.name;
+                }
+            );
+
+            const discoverGenres =
+                document.getElementById(
+                    'discover-genres'
+                );
+
+            if (!discoverGenres) {
+                return;
+            }
+
+            const uniqueGenres =
+                new Map();
+
+            [
+                ...movieGenres,
+                ...tvGenres
+            ].forEach(genre => {
+                if (
+                    !uniqueGenres.has(
+                        genre.id
+                    )
+                ) {
+                    uniqueGenres.set(
+                        genre.id,
+                        genre
+                    );
+                }
+            });
+
+            const sortedGenres =
+                Array.from(
+                    uniqueGenres.values()
+                )
+                    .sort(
+                        (a, b) =>
+                            a.name.localeCompare(
+                                b.name,
+                                'tr'
+                            )
+                    );
+
+            const fragment =
+                document
+                    .createDocumentFragment();
+
+            sortedGenres.forEach(
+                genre => {
+                    const label =
+                        document
+                            .createElement(
+                                'label'
+                            );
+
+                    label.className =
+                        'genre-pill-checkbox';
+
+                    const input =
+                        document
+                            .createElement(
+                                'input'
+                            );
+
+                    input.type =
+                        'checkbox';
+
+                    input.value =
+                        String(
+                            genre.id
+                        );
+
+                    input.className =
+                        'discover-genre-cb';
+
+                    const text =
+                        document
+                            .createElement(
+                                'span'
+                            );
+
+                    text.className =
+                        'genre-pill-text';
+
+                    text.textContent =
+                        genre.name;
+
+                    label.append(
+                        input,
+                        text
+                    );
+
+                    fragment.appendChild(
+                        label
+                    );
+                }
+            );
+
+            discoverGenres
+                .replaceChildren(
+                    fragment
+                );
+        };
+
+        const cachedPayload =
+            typeof safeReadStorage === 'function'
+                ? safeReadStorage(
+                    GENRES_CACHE_STORAGE_KEY,
+                    null,
+                    value => (
+                        Boolean(value) &&
+                        typeof value === 'object' &&
+                        !Array.isArray(value) &&
+                        typeof value.cachedAt === 'number' &&
+                        Number.isFinite(value.cachedAt) &&
+                        Array.isArray(value.movie) &&
+                        Array.isArray(value.tv)
+                    )
+                )
+                : null;
+
+        if (cachedPayload) {
+            const cacheAge = Date.now() - cachedPayload.cachedAt;
+            if (cacheAge >= 0 && cacheAge < GENRES_CACHE_TTL_MS) {
+                const cachedMovieGenres = normalizeGenres(cachedPayload.movie);
+                const cachedTvGenres = normalizeGenres(cachedPayload.tv);
+                if (cachedMovieGenres.length > 0 || cachedTvGenres.length > 0) {
+                    applyGenres(cachedMovieGenres, cachedTvGenres);
+                    return;
+                }
+            }
+        }
+
+        const [
+            movieRes,
+            tvRes
+        ] =
+            await Promise.all([
+                fetch(
+                    `${BASE_URL}/genre/movie/list?language=tr-TR`
+                ),
+                fetch(
+                    `${BASE_URL}/genre/tv/list?language=tr-TR`
+                )
+            ]);
+
+        const movieData =
+            await movieRes.json();
+
+        const tvData =
+            await tvRes.json();
+
         const movieGenres =
             normalizeGenres(
                 movieData
@@ -312,132 +473,20 @@ async function loadGenres() {
                     ?.genres
             );
 
-        window.genresCache = {
-            movie:
-                movieGenres,
-            tv:
-                tvGenres
-        };
+        applyGenres(movieGenres, tvGenres);
 
-        genreMap = {};
-
-        movieGenres.forEach(
-            genre => {
-                genreMap[
-                    genre.id
-                ] =
-                    genre.name;
-            }
-        );
-
-        tvGenres.forEach(
-            genre => {
-                genreMap[
-                    genre.id
-                ] =
-                    genre.name;
-            }
-        );
-
-        const discoverGenres =
-            document.getElementById(
-                'discover-genres'
-            );
-
-        if (!discoverGenres) {
-            return;
+        if (
+            movieRes.ok &&
+            tvRes.ok &&
+            (movieGenres.length > 0 || tvGenres.length > 0) &&
+            typeof safeWriteStorage === 'function'
+        ) {
+            safeWriteStorage(GENRES_CACHE_STORAGE_KEY, {
+                cachedAt: Date.now(),
+                movie: movieGenres,
+                tv: tvGenres
+            });
         }
-
-        const uniqueGenres =
-            new Map();
-
-        [
-            ...movieGenres,
-            ...tvGenres
-        ].forEach(genre => {
-            if (
-                !uniqueGenres.has(
-                    genre.id
-                )
-            ) {
-                uniqueGenres.set(
-                    genre.id,
-                    genre
-                );
-            }
-        });
-
-        const sortedGenres =
-            Array.from(
-                uniqueGenres.values()
-            )
-                .sort(
-                    (a, b) =>
-                        a.name.localeCompare(
-                            b.name,
-                            'tr'
-                        )
-                );
-
-        const fragment =
-            document
-                .createDocumentFragment();
-
-        sortedGenres.forEach(
-            genre => {
-                const label =
-                    document
-                        .createElement(
-                            'label'
-                        );
-
-                label.className =
-                    'genre-pill-checkbox';
-
-                const input =
-                    document
-                        .createElement(
-                            'input'
-                        );
-
-                input.type =
-                    'checkbox';
-
-                input.value =
-                    String(
-                        genre.id
-                    );
-
-                input.className =
-                    'discover-genre-cb';
-
-                const text =
-                    document
-                        .createElement(
-                            'span'
-                        );
-
-                text.className =
-                    'genre-pill-text';
-
-                text.textContent =
-                    genre.name;
-
-                label.append(
-                    input,
-                    text
-                );
-
-                fragment.appendChild(
-                    label
-                );
-            }
-        );
-
-        discoverGenres
-            .replaceChildren(
-                fragment
-            );
     } catch (e) {
         console.error(
             'Türler çekilemedi',
@@ -481,7 +530,6 @@ function renderSection(tabId, routeContext = null) {
 
     if (tabId === 'now-playing') {
         loadNowPlaying(routeContext, routePage);
-        loadTop10Trending(routeContext, routePage);
         loadTrendingActors(routeContext, routePage);
         loadCuratedCollections(routeContext, routePage);
     } else if (tabId === 'vizyon') {
