@@ -414,16 +414,16 @@ function renderProfileCinemaReport({ watchlist, ratedMovies, savedRatings, track
     body.innerHTML = `
         <div class="cinema-report-grid">
             <article class="cinema-report-card">
-                <h4>Puan Dağılımı (1–10)</h4>
+                <h3>Puan Dağılımı (1–10)</h3>
                 ${histogramHtml}
             </article>
             <article class="cinema-report-card">
-                <h4>Tür Analizi</h4>
+                <h3>Tür Analizi</h3>
                 ${genreHtml}
                 ${report.highestRatedGenre ? `<p class="cinema-highlight-pill">En Yüksek Puanlı Tür: ${escapeHtml(report.highestRatedGenre.name)} (★ ${escapeHtml(report.highestRatedGenre.avgRating)})</p>` : ''}
             </article>
             <article class="cinema-report-card">
-                <h4>Dönemler &amp; Kütüphane</h4>
+                <h3>Dönemler &amp; Kütüphane</h3>
                 ${decadeHtml}
                 <div class="cinema-pill-row">${libraryPills.map(pill => `<span class="cinema-pill">${escapeHtml(pill)}</span>`).join('')}</div>
             </article>
@@ -1281,6 +1281,32 @@ function setProfileSyncStatus(message, state = '') {
     status.dataset.state = state;
 }
 
+function setProfileSyncInputInvalid(message) {
+    const input = document.getElementById('profile-sync-code-input');
+    const status = document.getElementById('profile-sync-status');
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.setInvalid === 'function') {
+        ariaHelper.setInvalid(input, status, message, { state: 'error' });
+    } else {
+        setProfileSyncStatus(message, 'error');
+    }
+}
+
+function clearProfileSyncInputInvalid(clearMessage = false) {
+    const input = document.getElementById('profile-sync-code-input');
+    const status = document.getElementById('profile-sync-status');
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.clearInvalid === 'function') {
+        ariaHelper.clearInvalid(
+            input,
+            status,
+            clearMessage ? { clearMessage: true, state: '' } : {}
+        );
+    } else if (clearMessage) {
+        setProfileSyncStatus('');
+    }
+}
+
 function clearProfileSyncCountdown() {
     if (profileSyncCountdownTimer !== null) {
         clearInterval(profileSyncCountdownTimer);
@@ -1328,7 +1354,7 @@ function startProfileSyncCountdown() {
 function openProfileSyncModal() {
     const modal = document.getElementById('profile-sync-modal');
     if (!modal) return;
-    setProfileSyncStatus('');
+    clearProfileSyncInputInvalid(true);
     if (lastGeneratedSyncCode && lastGeneratedSyncExpiresAt > 0) {
         startProfileSyncCountdown();
     }
@@ -1456,10 +1482,11 @@ async function redeemProfileSyncCode() {
     const redeemButton = document.getElementById('profile-sync-redeem-btn');
     const code = String(input?.value || '').trim().toUpperCase().replace(/[\s-]+/g, '');
     if (!PROFILE_SYNC_CODE_REGEX.test(code)) {
-        setProfileSyncStatus('Lütfen 6 karakterlik geçerli bir aktarım kodu girin.', 'error');
+        setProfileSyncInputInvalid('Lütfen 6 karakterlik geçerli bir aktarım kodu girin.');
         return;
     }
     if (window.location?.protocol === 'file:') {
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Cihaz aktarımı yalnızca canlı sunucu (http/https) üzerinde çalışır.', 'error');
         return;
     }
@@ -1467,16 +1494,20 @@ async function redeemProfileSyncCode() {
     if (mode === 'replace' && !window.confirm(
         'Bu işlem mevcut FilmimNerede verilerinizi aktarılan profille değiştirecek. Devam edilsin mi?'
     )) {
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Profil aktarımı iptal edildi.');
         return;
     }
 
+    clearProfileSyncInputInvalid();
     if (redeemButton) redeemButton.disabled = true;
     setProfileSyncStatus('Profil aktarılıyor…');
     try {
         const { response, data } = await postProfileSyncRequest({ action: 'redeem', code });
         if (response.status !== 200) {
-            throw new Error(data?.error || 'Aktarım kodu geçersiz veya süresi dolmuş.');
+            const error = new Error(data?.error || 'Aktarım kodu geçersiz veya süresi dolmuş.');
+            error.isInvalidSyncCode = response.status === 400 || response.status === 404 || response.status === 422;
+            throw error;
         }
         const importedData = validateProfileBackupPayload(data?.backup);
         const nextData = mode === 'merge'
@@ -1485,10 +1516,16 @@ async function redeemProfileSyncCode() {
         writeProfileBackupData(nextData);
         loadProfile();
         if (typeof syncMyPlatformsUi === 'function') syncMyPlatformsUi();
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Profil başarıyla aktarıldı!', 'success');
         if (typeof announceA11y === 'function') announceA11y('Profil başarıyla aktarıldı.');
     } catch (error) {
-        setProfileSyncStatus(error.message || 'Aktarım kodu geçersiz veya süresi dolmuş.', 'error');
+        const message = error.message || 'Aktarım kodu geçersiz veya süresi dolmuş.';
+        if (error?.isInvalidSyncCode) {
+            setProfileSyncInputInvalid(message);
+        } else {
+            setProfileSyncStatus(message, 'error');
+        }
     } finally {
         if (redeemButton) redeemButton.disabled = false;
     }
@@ -1965,6 +2002,14 @@ function syncWatchlistProviderScanBar({
     }
 }
 
+const profileTurkishCollator = (typeof Intl !== 'undefined' && typeof Intl.Collator === 'function')
+    ? new Intl.Collator('tr')
+    : null;
+
+function compareProfileTitles(a, b) {
+    return profileTurkishCollator ? profileTurkishCollator.compare(a, b) : a.localeCompare(b, 'tr');
+}
+
 function getProfileItemYearNumber(item) {
     const raw = String(item?.release_date || item?.first_air_date || '').trim();
     const match = /^(\d{4})/.exec(raw);
@@ -2119,46 +2164,50 @@ function filterAndSortProfileItems(rawItems, section, savedRatings) {
     const filtered = state.media === 'all'
         ? providerMatched
         : providerMatched.filter(entry => entry.mediaType === state.media);
-    const providerFiltered = filtered;
+    const sortMode = state.sort;
+    let sortedEntries = filtered;
 
-    providerFiltered.sort((a, b) => {
-        if (state.sort === 'rating-desc') {
-            const ra = getProfileItemRatingValue(a.item, a.mediaType, savedRatings);
-            const rb = getProfileItemRatingValue(b.item, b.mediaType, savedRatings);
-            if (rb !== ra) return rb - ra;
-            return b.index - a.index;
+    if (filtered.length > 1) {
+        if (sortMode === 'rating-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemRatingValue(entry.item, entry.mediaType, savedRatings) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'rating-asc') {
+            sortedEntries = filtered
+                .map(entry => {
+                    const rating = getProfileItemRatingValue(entry.item, entry.mediaType, savedRatings);
+                    return { entry, key: rating < 0 ? 999 : rating };
+                })
+                .sort((a, b) => (a.key - b.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'title-asc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: String(entry.item?.title || entry.item?.name || '').trim() }))
+                .sort((a, b) => compareProfileTitles(a.key, b.key))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'year-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemYearNumber(entry.item) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'year-asc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemYearNumber(entry.item) || 9999 }))
+                .sort((a, b) => (a.key - b.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'score-desc' || sortMode === 'tmdb-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemScore(entry.item) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else {
+            sortedEntries.sort((a, b) => b.index - a.index);
         }
-        if (state.sort === 'rating-asc') {
-            const ra = getProfileItemRatingValue(a.item, a.mediaType, savedRatings);
-            const rb = getProfileItemRatingValue(b.item, b.mediaType, savedRatings);
-            const normA = ra < 0 ? 999 : ra;
-            const normB = rb < 0 ? 999 : rb;
-            if (normA !== normB) return normA - normB;
-            return b.index - a.index;
-        }
-        if (state.sort === 'title-asc') {
-            const ta = String(a.item?.title || a.item?.name || '').trim();
-            const tb = String(b.item?.title || b.item?.name || '').trim();
-            return ta.localeCompare(tb, 'tr');
-        }
-        if (state.sort === 'year-desc') {
-            return getProfileItemYearNumber(b.item) - getProfileItemYearNumber(a.item) || (b.index - a.index);
-        }
-        if (state.sort === 'year-asc') {
-            const ya = getProfileItemYearNumber(a.item) || 9999;
-            const yb = getProfileItemYearNumber(b.item) || 9999;
-            return ya - yb || (b.index - a.index);
-        }
-        if (state.sort === 'score-desc' || state.sort === 'tmdb-desc') {
-            const va = getProfileItemScore(a.item);
-            const vb = getProfileItemScore(b.item);
-            return vb - va || (b.index - a.index);
-        }
-        return b.index - a.index;
-    });
+    }
 
     return {
-        entries: providerFiltered,
+        entries: sortedEntries,
         totalCount: indexed.length,
         queryMatchedCount: countSource.length,
         movieCount,
@@ -2555,6 +2604,9 @@ function bindProfileListControls() {
     const syncCodeInput = document.getElementById('profile-sync-code-input');
     if (syncCodeInput && syncCodeInput.dataset.bound !== 'true') {
         syncCodeInput.dataset.bound = 'true';
+        syncCodeInput.addEventListener('input', () => {
+            clearProfileSyncInputInvalid();
+        });
         syncCodeInput.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();

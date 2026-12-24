@@ -1175,7 +1175,14 @@ async function renderMovie(
                     ? fullData.videos.results
                     : [];
 
+            const prefersReducedMotion =
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia(
+                    '(prefers-reduced-motion: reduce)'
+                ).matches;
+
             if (
+                !prefersReducedMotion &&
                 window.innerWidth > 768 &&
                 videoBgContainer &&
                 backgroundVideos.length > 0
@@ -2465,6 +2472,7 @@ async function openTrailer(
     container.innerHTML =
         "<div style='color:white;text-align:center;padding-top:20%;font-size:1.2rem'>Fragman Aranıyor...</div>";
 
+    modal.setAttribute('aria-modal', 'true');
     const trailerTrigger = document.activeElement;
     if (window.ModalManager) {
         window.ModalManager.openModal(modal, trailerTrigger);
@@ -2629,6 +2637,12 @@ function togglePiP(event) {
         'pip-mode',
         enteringPip
     );
+    modal.setAttribute(
+        'aria-modal',
+        enteringPip
+            ? 'false'
+            : 'true'
+    );
 
     const pipBtn =
         event?.currentTarget ||
@@ -2744,6 +2758,10 @@ function closeTrailer(event, force = false) {
 
         modal.classList.remove(
             'pip-mode'
+        );
+        modal.setAttribute(
+            'aria-modal',
+            'true'
         );
 
         const pipBtn =
