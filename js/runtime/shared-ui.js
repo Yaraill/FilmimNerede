@@ -1383,6 +1383,118 @@ function announceA11y(message) {
 window.announceA11y = announceA11y;
 window.announceToScreenReader = announceA11y;
 
+const FormValidationAria = {
+    _normalizeElements(inputs) {
+        if (!inputs) return [];
+        const list = Array.isArray(inputs) ? inputs : [inputs];
+        return list
+            .map(item => (typeof item === 'string' && typeof document !== 'undefined'
+                ? document.getElementById(item)
+                : item))
+            .filter(el => el && typeof el.getAttribute === 'function' && typeof el.setAttribute === 'function');
+    },
+
+    _resolveMessageEl(messageEl) {
+        if (!messageEl) return null;
+        if (typeof messageEl === 'string' && typeof document !== 'undefined') {
+            return document.getElementById(messageEl);
+        }
+        return messageEl;
+    },
+
+    addDescribedByToken(input, tokenId) {
+        if (!input || !tokenId) return;
+        const id = String(tokenId).trim();
+        if (!id) return;
+        const current = String(input.getAttribute('aria-describedby') || '').trim();
+        const tokens = current ? current.split(/\s+/).filter(Boolean) : [];
+        if (!tokens.includes(id)) {
+            tokens.push(id);
+            input.setAttribute('aria-describedby', tokens.join(' '));
+        }
+    },
+
+    removeDescribedByToken(input, tokenId) {
+        if (!input || !tokenId) return;
+        const id = String(tokenId).trim();
+        if (!id) return;
+        const current = String(input.getAttribute('aria-describedby') || '').trim();
+        if (!current) return;
+        const tokens = current.split(/\s+/).filter(token => token && token !== id);
+        if (tokens.length > 0) {
+            input.setAttribute('aria-describedby', tokens.join(' '));
+        } else {
+            input.removeAttribute('aria-describedby');
+        }
+    },
+
+    setMessage(messageEl, message = '', options = {}) {
+        const el = this._resolveMessageEl(messageEl);
+        if (!el) return null;
+        el.textContent = String(message ?? '');
+        if (typeof options.hidden === 'boolean') {
+            el.hidden = options.hidden;
+        }
+        if (options.state !== undefined && el.dataset) {
+            el.dataset.state = options.state;
+        }
+        return el;
+    },
+
+    setInvalid(inputs, messageEl, message, options = {}) {
+        const elements = this._normalizeElements(inputs);
+        const resolvedMessageEl = this._resolveMessageEl(messageEl);
+        const errorId = options.errorId || resolvedMessageEl?.id || (typeof messageEl === 'string' ? messageEl : '');
+
+        if (resolvedMessageEl && message !== undefined) {
+            const msgOptions = {};
+            if (typeof options.hidden === 'boolean') {
+                msgOptions.hidden = options.hidden;
+            } else if (options.toggleHidden) {
+                msgOptions.hidden = false;
+            }
+            if (options.state !== undefined) {
+                msgOptions.state = options.state;
+            }
+            this.setMessage(resolvedMessageEl, message, msgOptions);
+        }
+
+        elements.forEach(input => {
+            input.setAttribute('aria-invalid', 'true');
+            if (errorId) {
+                this.addDescribedByToken(input, errorId);
+            }
+        });
+    },
+
+    clearInvalid(inputs, messageEl, options = {}) {
+        const elements = this._normalizeElements(inputs);
+        const resolvedMessageEl = this._resolveMessageEl(messageEl);
+        const errorId = options.errorId || resolvedMessageEl?.id || (typeof messageEl === 'string' ? messageEl : '');
+
+        elements.forEach(input => {
+            input.removeAttribute('aria-invalid');
+            if (errorId) {
+                this.removeDescribedByToken(input, errorId);
+            }
+        });
+
+        if (resolvedMessageEl && options.clearMessage) {
+            const msgOptions = {};
+            if (typeof options.hidden === 'boolean') {
+                msgOptions.hidden = options.hidden;
+            } else if (options.toggleHidden) {
+                msgOptions.hidden = true;
+            }
+            if (options.state !== undefined) {
+                msgOptions.state = options.state;
+            }
+            this.setMessage(resolvedMessageEl, options.message ?? '', msgOptions);
+        }
+    }
+};
+window.FormValidationAria = FormValidationAria;
+
 // =========================================
 // MODAL MANAGER & LIFECYCLE (SPRINT 4)
 // =========================================

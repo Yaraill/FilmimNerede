@@ -1250,6 +1250,32 @@ function setProfileSyncStatus(message, state = '') {
     status.dataset.state = state;
 }
 
+function setProfileSyncInputInvalid(message) {
+    const input = document.getElementById('profile-sync-code-input');
+    const status = document.getElementById('profile-sync-status');
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.setInvalid === 'function') {
+        ariaHelper.setInvalid(input, status, message, { state: 'error' });
+    } else {
+        setProfileSyncStatus(message, 'error');
+    }
+}
+
+function clearProfileSyncInputInvalid(clearMessage = false) {
+    const input = document.getElementById('profile-sync-code-input');
+    const status = document.getElementById('profile-sync-status');
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.clearInvalid === 'function') {
+        ariaHelper.clearInvalid(
+            input,
+            status,
+            clearMessage ? { clearMessage: true, state: '' } : {}
+        );
+    } else if (clearMessage) {
+        setProfileSyncStatus('');
+    }
+}
+
 function clearProfileSyncCountdown() {
     if (profileSyncCountdownTimer !== null) {
         clearInterval(profileSyncCountdownTimer);
@@ -1297,7 +1323,7 @@ function startProfileSyncCountdown() {
 function openProfileSyncModal() {
     const modal = document.getElementById('profile-sync-modal');
     if (!modal) return;
-    setProfileSyncStatus('');
+    clearProfileSyncInputInvalid(true);
     if (lastGeneratedSyncCode && lastGeneratedSyncExpiresAt > 0) {
         startProfileSyncCountdown();
     }
@@ -1425,10 +1451,11 @@ async function redeemProfileSyncCode() {
     const redeemButton = document.getElementById('profile-sync-redeem-btn');
     const code = String(input?.value || '').trim().toUpperCase().replace(/[\s-]+/g, '');
     if (!PROFILE_SYNC_CODE_REGEX.test(code)) {
-        setProfileSyncStatus('Lütfen 6 karakterlik geçerli bir aktarım kodu girin.', 'error');
+        setProfileSyncInputInvalid('Lütfen 6 karakterlik geçerli bir aktarım kodu girin.');
         return;
     }
     if (window.location?.protocol === 'file:') {
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Cihaz aktarımı yalnızca canlı sunucu (http/https) üzerinde çalışır.', 'error');
         return;
     }
@@ -1436,16 +1463,20 @@ async function redeemProfileSyncCode() {
     if (mode === 'replace' && !window.confirm(
         'Bu işlem mevcut FilmimNerede verilerinizi aktarılan profille değiştirecek. Devam edilsin mi?'
     )) {
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Profil aktarımı iptal edildi.');
         return;
     }
 
+    clearProfileSyncInputInvalid();
     if (redeemButton) redeemButton.disabled = true;
     setProfileSyncStatus('Profil aktarılıyor…');
     try {
         const { response, data } = await postProfileSyncRequest({ action: 'redeem', code });
         if (response.status !== 200) {
-            throw new Error(data?.error || 'Aktarım kodu geçersiz veya süresi dolmuş.');
+            const error = new Error(data?.error || 'Aktarım kodu geçersiz veya süresi dolmuş.');
+            error.isInvalidSyncCode = response.status === 400 || response.status === 404 || response.status === 422;
+            throw error;
         }
         const importedData = validateProfileBackupPayload(data?.backup);
         const nextData = mode === 'merge'
@@ -1454,10 +1485,16 @@ async function redeemProfileSyncCode() {
         writeProfileBackupData(nextData);
         loadProfile();
         if (typeof syncMyPlatformsUi === 'function') syncMyPlatformsUi();
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Profil başarıyla aktarıldı!', 'success');
         if (typeof announceA11y === 'function') announceA11y('Profil başarıyla aktarıldı.');
     } catch (error) {
-        setProfileSyncStatus(error.message || 'Aktarım kodu geçersiz veya süresi dolmuş.', 'error');
+        const message = error.message || 'Aktarım kodu geçersiz veya süresi dolmuş.';
+        if (error?.isInvalidSyncCode) {
+            setProfileSyncInputInvalid(message);
+        } else {
+            setProfileSyncStatus(message, 'error');
+        }
     } finally {
         if (redeemButton) redeemButton.disabled = false;
     }
@@ -2524,6 +2561,9 @@ function bindProfileListControls() {
     const syncCodeInput = document.getElementById('profile-sync-code-input');
     if (syncCodeInput && syncCodeInput.dataset.bound !== 'true') {
         syncCodeInput.dataset.bound = 'true';
+        syncCodeInput.addEventListener('input', () => {
+            clearProfileSyncInputInvalid();
+        });
         syncCodeInput.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();

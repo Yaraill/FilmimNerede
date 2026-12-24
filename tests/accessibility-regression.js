@@ -1931,6 +1931,152 @@ async function runAccessibilityTests() {
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
 
         // ==========================================
+        // FORM VALIDATION ARIA HELPER (WCAG 3.3.1 & 4.1.2)
+        // ==========================================
+        console.log('\n--- Running Form Validation ARIA Checks ---');
+
+        const helperTokenResult = await page.evaluate(() => {
+            const helper = window.FormValidationAria;
+            const input = document.getElementById('yearFromInput');
+            const errEl = document.getElementById('yearFilterError');
+            input.setAttribute('aria-describedby', 'existing-hint');
+            helper.setInvalid(input, errEl, 'Test error', { toggleHidden: true });
+            const duringInvalid = {
+                invalid: input.getAttribute('aria-invalid'),
+                describedBy: input.getAttribute('aria-describedby'),
+                errText: errEl.textContent,
+                errHidden: errEl.hidden
+            };
+            helper.clearInvalid(input, errEl, { clearMessage: true, toggleHidden: true });
+            const afterClear = {
+                invalid: input.getAttribute('aria-invalid'),
+                describedBy: input.getAttribute('aria-describedby'),
+                errText: errEl.textContent,
+                errHidden: errEl.hidden
+            };
+            input.removeAttribute('aria-describedby');
+            return { hasHelper: Boolean(helper), duringInvalid, afterClear };
+        });
+        assert(helperTokenResult.hasHelper, 'FormValidationAria helper must be exposed on window');
+        assert(helperTokenResult.duringInvalid.invalid === 'true', 'FormValidationAria.setInvalid must set aria-invalid="true"');
+        assert(helperTokenResult.duringInvalid.describedBy === 'existing-hint yearFilterError', `Expected token-preserving aria-describedby, got "${helperTokenResult.duringInvalid.describedBy}"`);
+        assert(helperTokenResult.afterClear.invalid === null, 'FormValidationAria.clearInvalid must remove aria-invalid');
+        assert(helperTokenResult.afterClear.describedBy === 'existing-hint', `Expected unrelated aria-describedby token to remain, got "${helperTokenResult.afterClear.describedBy}"`);
+        assert(helperTokenResult.afterClear.errHidden === true, 'FormValidationAria.clearInvalid must hide error element when toggleHidden is true');
+
+        const yearValidationStates = await page.evaluate(() => {
+            const fromInput = document.getElementById('yearFromInput');
+            const toInput = document.getElementById('yearToInput');
+            const errEl = document.getElementById('yearFilterError');
+            const readState = () => ({
+                fromInvalid: fromInput.getAttribute('aria-invalid'),
+                fromDescribedBy: fromInput.getAttribute('aria-describedby'),
+                toInvalid: toInput.getAttribute('aria-invalid'),
+                toDescribedBy: toInput.getAttribute('aria-describedby'),
+                errHidden: errEl.hidden,
+                errText: errEl.textContent
+            });
+
+            fromInput.value = '99';
+            toInput.value = '2020';
+            applyCustomYearFilterFromInputs();
+            const invalidFromOnly = readState();
+
+            fromInput.value = '2020';
+            toInput.value = '1800';
+            applyCustomYearFilterFromInputs();
+            const invalidToOnly = readState();
+
+            fromInput.value = '1800';
+            toInput.value = '2099';
+            applyCustomYearFilterFromInputs();
+            const invalidBoth = readState();
+
+            fromInput.dispatchEvent(new Event('input', { bubbles: true }));
+            const afterInputClear = readState();
+
+            fromInput.value = 'abc';
+            toInput.value = '';
+            applyCustomYearFilterFromInputs();
+            const beforeClearBtn = readState();
+
+            document.getElementById('yearRangeClearBtn').click();
+            const afterClearBtn = readState();
+
+            return { invalidFromOnly, invalidToOnly, invalidBoth, afterInputClear, beforeClearBtn, afterClearBtn };
+        });
+
+        assert(yearValidationStates.invalidFromOnly.fromInvalid === 'true', 'Invalid #yearFromInput must set aria-invalid="true"');
+        assert(yearValidationStates.invalidFromOnly.fromDescribedBy === 'yearFilterError', 'Invalid #yearFromInput must set aria-describedby="yearFilterError"');
+        assert(yearValidationStates.invalidFromOnly.toInvalid === null, 'Valid #yearToInput must not have aria-invalid');
+        assert(yearValidationStates.invalidFromOnly.errHidden === false, '#yearFilterError must be visible for invalid #yearFromInput');
+        assert(yearValidationStates.invalidFromOnly.errText.includes('Başlangıç') && !yearValidationStates.invalidFromOnly.errText.includes('Bitiş'), `Error must name only Başlangıç, got: "${yearValidationStates.invalidFromOnly.errText}"`);
+
+        assert(yearValidationStates.invalidToOnly.toInvalid === 'true', 'Invalid #yearToInput must set aria-invalid="true"');
+        assert(yearValidationStates.invalidToOnly.toDescribedBy === 'yearFilterError', 'Invalid #yearToInput must set aria-describedby="yearFilterError"');
+        assert(yearValidationStates.invalidToOnly.fromInvalid === null, 'Valid #yearFromInput must not have aria-invalid');
+        assert(yearValidationStates.invalidToOnly.errText.includes('Bitiş') && !yearValidationStates.invalidToOnly.errText.includes('Başlangıç'), `Error must name only Bitiş, got: "${yearValidationStates.invalidToOnly.errText}"`);
+
+        assert(yearValidationStates.invalidBoth.fromInvalid === 'true' && yearValidationStates.invalidBoth.toInvalid === 'true', 'Both invalid year inputs must set aria-invalid="true"');
+        assert(yearValidationStates.invalidBoth.fromDescribedBy === 'yearFilterError' && yearValidationStates.invalidBoth.toDescribedBy === 'yearFilterError', 'Both invalid year inputs must reference yearFilterError');
+        assert(yearValidationStates.invalidBoth.errText.includes('Başlangıç') && yearValidationStates.invalidBoth.errText.includes('Bitiş'), `Error must name both Başlangıç and Bitiş, got: "${yearValidationStates.invalidBoth.errText}"`);
+
+        assert(yearValidationStates.afterInputClear.fromInvalid === null && yearValidationStates.afterInputClear.toInvalid === null, 'Typing in year input must clear aria-invalid');
+        assert(yearValidationStates.afterInputClear.fromDescribedBy === null && yearValidationStates.afterInputClear.toDescribedBy === null, 'Typing in year input must remove yearFilterError from aria-describedby');
+        assert(yearValidationStates.afterInputClear.errHidden === true, 'Typing in year input must hide #yearFilterError');
+
+        assert(yearValidationStates.beforeClearBtn.fromInvalid === 'true', 'Expected invalid state before clear button');
+        assert(yearValidationStates.afterClearBtn.fromInvalid === null && yearValidationStates.afterClearBtn.fromDescribedBy === null && yearValidationStates.afterClearBtn.errHidden === true, 'Clicking #yearRangeClearBtn must clear ARIA state and hide #yearFilterError');
+
+        const syncValidationStates = await page.evaluate(async () => {
+            openProfileSyncModal();
+            const input = document.getElementById('profile-sync-code-input');
+            const status = document.getElementById('profile-sync-status');
+            const readState = () => ({
+                invalid: input.getAttribute('aria-invalid'),
+                describedBy: input.getAttribute('aria-describedby'),
+                statusState: status.dataset.state || '',
+                statusText: status.textContent || ''
+            });
+
+            input.value = '123';
+            await redeemProfileSyncCode();
+            const afterInvalidFormat = readState();
+
+            input.value = '1234';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            const afterInputEdit = readState();
+
+            input.value = 'BAD';
+            await redeemProfileSyncCode();
+            const beforeReopen = readState();
+
+            closeProfileSyncModal(null, true);
+            openProfileSyncModal();
+            const afterReopen = readState();
+
+            lastGeneratedSyncCode = '';
+            await copyProfileSyncCode();
+            const afterNonInputError = readState();
+
+            closeProfileSyncModal(null, true);
+            return { afterInvalidFormat, afterInputEdit, beforeReopen, afterReopen, afterNonInputError };
+        });
+
+        assert(syncValidationStates.afterInvalidFormat.invalid === 'true', 'Invalid sync code must set aria-invalid="true"');
+        assert(syncValidationStates.afterInvalidFormat.describedBy === 'profile-sync-status', 'Invalid sync code must set aria-describedby="profile-sync-status"');
+        assert(syncValidationStates.afterInvalidFormat.statusState === 'error', 'Invalid sync code must set status state to error');
+
+        assert(syncValidationStates.afterInputEdit.invalid === null && syncValidationStates.afterInputEdit.describedBy === null, 'Editing #profile-sync-code-input must clear ARIA invalid attributes');
+
+        assert(syncValidationStates.beforeReopen.invalid === 'true', 'Expected invalid state before reopening modal');
+        assert(syncValidationStates.afterReopen.invalid === null && syncValidationStates.afterReopen.describedBy === null, 'Reopening #profile-sync-modal must clear ARIA invalid attributes');
+
+        assert(syncValidationStates.afterNonInputError.statusState === 'error', 'Non-input copy error must report error status');
+        assert(syncValidationStates.afterNonInputError.invalid === null, 'Non-input error must not mark #profile-sync-code-input invalid');
+        console.log('[PASS] Form Validation ARIA Helper: Year range filter and profile sync modal expose and clear aria-invalid/aria-describedby properly');
+
+        // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
         // ==========================================
         console.log('\n--- Running Journey O: Zero Unhandled Page Errors ---');
