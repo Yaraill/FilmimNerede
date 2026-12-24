@@ -665,6 +665,69 @@ async function runDnsCacheParallelDohAndCompressionTests() {
     if (hangingTimer) clearTimeout(hangingTimer);
     assert(timedOutDecision === true, 'Zaman aşımına uğrayan sistem DNS sorgusu DoH fallback (true) dönmeli');
 
+    // 3b) Başarısız lookup kararı 10 sn, gerçek DNS yanıtı (sinkhole/genel IP) 5 dk önbellekte kalmalı
+    const originalDateNow = Date.now;
+    let fakeNow = originalDateNow();
+    Date.now = () => fakeNow;
+    try {
+        const publicLookup = async () => [{ address: '3.160.57.74', family: 4 }];
+        for (const [label, failingLookup, timeoutMs] of [
+            ['zaman aşımı', () => new Promise(() => {}), 10],
+            ['hata', async () => { throw new Error('EAI_AGAIN'); }],
+            ['boş dizi', async () => []],
+            ['dizi olmayan yanıt', async () => null]
+        ]) {
+            tmdbFunction._resetDohCache();
+            let failureLookupCalls = 0;
+            const decide = (lookup, lookupTimeoutMs) => tmdbFunction.shouldUseDohFallback('api.themoviedb.org', (...args) => {
+                failureLookupCalls += 1;
+                return lookup(...args);
+            }, lookupTimeoutMs);
+
+            assert(await decide(failingLookup, timeoutMs) === true, `Başarısız lookup (${label}) true dönmeli`);
+            fakeNow += 9_999;
+            assert(
+                await decide(publicLookup) === true && failureLookupCalls === 1,
+                `Başarısız lookup (${label}) kararı 10 sn içinde önbellekten dönmeli`
+            );
+            fakeNow += 2;
+            assert(
+                await decide(publicLookup) === false && failureLookupCalls === 2,
+                `Başarısız lookup (${label}) kararı 10 sn sonra yeni lookup ile yenilenmeli`
+            );
+        }
+
+        for (const [label, address, expected] of [
+            ['sinkhole', '127.0.0.1', true],
+            ['genel IP', '3.160.57.74', false]
+        ]) {
+            tmdbFunction._resetDohCache();
+            let answeredLookupCalls = 0;
+            const answeredLookup = async () => {
+                answeredLookupCalls += 1;
+                return [{ address, family: 4 }];
+            };
+            const decide = () => tmdbFunction.shouldUseDohFallback('api.themoviedb.org', answeredLookup);
+
+            assert(await decide() === expected, `${label} yanıtı ${expected} dönmeli`);
+            for (const elapsedMs of [10_001, 5 * 60 * 1000 - 10_002]) {
+                fakeNow += elapsedMs;
+                assert(
+                    await decide() === expected && answeredLookupCalls === 1,
+                    `${label} kararı 5 dk boyunca önbellekten dönmeli`
+                );
+            }
+            fakeNow += 2;
+            assert(
+                await decide() === expected && answeredLookupCalls === 2,
+                `${label} kararı 5 dk sonra yeni lookup ile yenilenmeli`
+            );
+        }
+    } finally {
+        Date.now = originalDateNow;
+        tmdbFunction._resetDohCache();
+    }
+
     // 4) Concurrent cold DoH deduplication (5 callers -> 1 parallel race = 2 provider fetches)
     tmdbFunction._resetDohCache();
     let concurrentDohFetchCalls = 0;

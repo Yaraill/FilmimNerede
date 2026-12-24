@@ -10,6 +10,7 @@ const DOH_TIMEOUT_MS = 4000;
 const DOH_CACHE_TTL_MS = 5 * 60 * 1000;
 const DNS_LOOKUP_TIMEOUT_MS = 1500;
 const DNS_DECISION_CACHE_TTL_MS = 5 * 60 * 1000;
+const DNS_DECISION_FAILURE_TTL_MS = 10 * 1000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_IMAGE_PATH_PATTERN =
@@ -400,6 +401,8 @@ async function shouldUseDohFallback(hostname, lookupImpl = dns.promises.lookup, 
     const lookupPromise = (async () => {
         let timeoutId = null;
         let useDoh = true;
+        // Başarısız lookup kararı kısa süre saklanır; geçici DNS hatası DoH yolunu 5 dk kilitlemesin.
+        let decisionTtlMs = DNS_DECISION_FAILURE_TTL_MS;
         try {
             const timeoutPromise = new Promise((_, reject) => {
                 timeoutId = setTimeout(() => {
@@ -414,6 +417,7 @@ async function shouldUseDohFallback(hostname, lookupImpl = dns.promises.lookup, 
                 useDoh = true;
             } else {
                 useDoh = !entries.some(entry => entry && !isSinkholeIp(entry.address));
+                decisionTtlMs = DNS_DECISION_CACHE_TTL_MS;
             }
         } catch (_) {
             useDoh = true;
@@ -426,7 +430,7 @@ async function shouldUseDohFallback(hostname, lookupImpl = dns.promises.lookup, 
         if (dnsDecisionInFlight.get(hostname) === lookupPromise) {
             dnsDecisionCache.set(hostname, {
                 useDoh,
-                expiresAt: Date.now() + DNS_DECISION_CACHE_TTL_MS
+                expiresAt: Date.now() + decisionTtlMs
             });
         }
         return useDoh;
