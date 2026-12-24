@@ -371,6 +371,15 @@ async function runAccessibilityTests() {
                 return;
             }
 
+            if (url.includes('youtube-nocookie.com/embed/')) {
+                req.respond({
+                    status: 200,
+                    contentType: 'text/html; charset=utf-8',
+                    body: '<!DOCTYPE html><html lang="en"><body><button type="button" id="yt-play">Play Trailer</button></body></html>'
+                });
+                return;
+            }
+
             req.continue();
         });
 
@@ -552,8 +561,21 @@ async function runAccessibilityTests() {
 
         await page.waitForFunction(() => {
             const tm = document.getElementById('trailer-modal');
-            return tm && tm.classList.contains('active') && tm.getAttribute('aria-hidden') !== 'true' && tm.contains(document.activeElement);
+            const iframe = tm ? tm.querySelector('#video-container iframe') : null;
+            return tm && tm.classList.contains('active') && tm.getAttribute('aria-hidden') !== 'true' && tm.contains(document.activeElement) && iframe !== null;
         });
+
+        await page.waitForFunction(() => {
+            const iframe = document.querySelector('#trailer-modal #video-container iframe');
+            return iframe && iframe.offsetParent !== null;
+        });
+        // Give the mocked cross-origin iframe a brief tick to finish parsing its button
+        await new Promise(r => setTimeout(r, 100));
+
+        assert(
+            await page.evaluate(() => document.getElementById('trailer-modal').getAttribute('aria-modal') === 'true'),
+            'Journey D FAILED: #trailer-modal should have aria-modal="true" when opened'
+        );
 
         const trailerComputedDisplay = await page.evaluate(() => getComputedStyle(document.getElementById('trailer-modal')).display);
         assert(trailerComputedDisplay === 'flex', `Journey D FAILED: #trailer-modal computed display is "${trailerComputedDisplay}", expected "flex"`);
@@ -564,14 +586,73 @@ async function runAccessibilityTests() {
         });
         assert(detailsUnderlaid, 'Journey D FAILED: #details-modal is not underlaid/inert while #trailer-modal is active');
 
-        for (let i = 0; i < 3; i++) {
-            await page.keyboard.press('Tab');
-            assert(await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)), 'Journey D FAILED: Tab escaped trailer modal trap');
-        }
+        // Verify Tab order inside #trailer-modal: .close-btn -> .pip-btn -> iframe
+        await page.focus('#trailer-modal .close-btn');
+        await page.keyboard.press('Tab');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#trailer-modal .pip-btn')),
+            'Journey D FAILED: Tab from .close-btn did not move focus to .pip-btn'
+        );
+        await page.keyboard.press('Tab');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#trailer-modal #video-container iframe')),
+            'Journey D FAILED: Tab from .pip-btn did not reach embedded iframe inside #trailer-modal'
+        );
+        assert(
+            await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)),
+            'Journey D FAILED: Tab escaped trailer modal trap'
+        );
+
+        // Verify Shift+Tab from .close-btn wraps to embedded iframe
+        await page.focus('#trailer-modal .close-btn');
         await page.keyboard.down('Shift');
         await page.keyboard.press('Tab');
         await page.keyboard.up('Shift');
-        assert(await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)), 'Journey D FAILED: Shift+Tab escaped trailer modal trap');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#trailer-modal #video-container iframe')),
+            'Journey D FAILED: Shift+Tab from .close-btn did not wrap focus to embedded iframe inside #trailer-modal'
+        );
+        assert(
+            await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)),
+            'Journey D FAILED: Shift+Tab escaped trailer modal trap'
+        );
+
+        // Verify PiP mode toggles aria-modal="false" and restores aria-modal="true" on exit
+        await page.focus('#trailer-modal .pip-btn');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => {
+            const tm = document.getElementById('trailer-modal');
+            return tm && tm.classList.contains('pip-mode');
+        });
+        assert(
+            await page.evaluate(() => {
+                const tm = document.getElementById('trailer-modal');
+                const dm = document.getElementById('details-modal');
+                return tm.getAttribute('aria-modal') === 'false' && dm.inert === false;
+            }),
+            'Journey D FAILED: entering PiP mode did not set aria-modal="false" and un-inert background modal'
+        );
+
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => {
+            const tm = document.getElementById('trailer-modal');
+            return tm && !tm.classList.contains('pip-mode');
+        });
+        assert(
+            await page.evaluate(() => {
+                const tm = document.getElementById('trailer-modal');
+                const dm = document.getElementById('details-modal');
+                return tm.getAttribute('aria-modal') === 'true' && dm.inert === true;
+            }),
+            'Journey D FAILED: exiting PiP mode did not restore aria-modal="true" and inert state'
+        );
+
+        // Enter PiP mode again and close directly from PiP mode to verify aria-modal resets to "true"
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => {
+            const tm = document.getElementById('trailer-modal');
+            return tm && tm.classList.contains('pip-mode') && tm.getAttribute('aria-modal') === 'false';
+        });
 
         await page.focus('#trailer-modal .close-btn');
         await page.keyboard.press('Enter');
@@ -580,7 +661,9 @@ async function runAccessibilityTests() {
             const dm = document.getElementById('details-modal');
             return tm &&
                 !tm.classList.contains('active') &&
+                !tm.classList.contains('pip-mode') &&
                 tm.getAttribute('aria-hidden') === 'true' &&
+                tm.getAttribute('aria-modal') === 'true' &&
                 dm &&
                 dm.classList.contains('active') &&
                 !dm.classList.contains('modal-underlay') &&
