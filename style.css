@@ -168,9 +168,11 @@ body {
    ========================================= */
 .navbar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    padding: 1.5rem 5%;
+    gap: 0.75rem clamp(1rem, 2.5vw, 2rem);
+    padding: clamp(0.75rem, 1.5vw, 1.5rem) clamp(1rem, 4vw, 5%);
     position: sticky;
     top: 0;
     z-index: 2500;
@@ -180,6 +182,12 @@ body {
     -webkit-backdrop-filter: blur(16px);
     transform: translateZ(0);
     transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+
+@media (max-height: 36em) {
+    .navbar {
+        position: static;
+    }
 }
 
 .navbar.scrolled {
@@ -201,7 +209,10 @@ body.light-theme .navbar.scrolled {
 .nav-links {
     list-style: none;
     display: flex;
-    gap: 2rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem clamp(0.75rem, 1.8vw, 2rem);
+    max-width: 100%;
 }
 
 .nav-links a {
@@ -1514,23 +1525,31 @@ body.light-theme .details-modal-wrapper .details-content {
     border-radius: 15px;
 }
 .provider-logos-filter {
+    --provider-logo-size: clamp(36px, 4.5vw, 60px);
+    --provider-btn-size: calc(var(--provider-logo-size) + 16px);
+    --provider-grid-gap: clamp(6px, 1.2vw, 12px);
     display: grid;
-    grid-template-columns: repeat(5, auto);
-    gap: clamp(6px, 1.2vw, 12px);
+    grid-template-columns: repeat(auto-fit, var(--provider-btn-size));
+    gap: var(--provider-grid-gap);
     justify-content: center;
+    justify-items: center;
+    max-width: calc(5 * var(--provider-btn-size) + 4 * var(--provider-grid-gap) + 2px);
+    margin-inline: auto;
 }
 .provider-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     border: 3px solid transparent;
     border-radius: 15px;
     padding: 5px;
     cursor: pointer;
     transition: all 0.3s ease;
-    overflow: hidden;
 }
 .provider-filter-btn img {
-    width: clamp(36px, 6vw, 60px);
-    height: clamp(36px, 6vw, 60px);
+    width: var(--provider-logo-size, clamp(36px, 6vw, 60px));
+    height: var(--provider-logo-size, clamp(36px, 6vw, 60px));
     border-radius: 10px;
     display: block;
     transition: transform 0.3s ease;
