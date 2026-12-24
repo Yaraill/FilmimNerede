@@ -1014,8 +1014,8 @@ async function renderMovie(
     const recContainer = document.getElementById('details-recommendations');
     const videoBgContainer = document.getElementById('video-bg-container');
 
-    castContainer.innerHTML = "<div style='color:#ccc'>Oyuncular yükleniyor...</div>";
-    if (recContainer) recContainer.innerHTML = "<div style='color:#ccc'>Öneriler yükleniyor...</div>";
+    castContainer.innerHTML = '<div class="status-text-muted">Oyuncular yükleniyor...</div>';
+    if (recContainer) recContainer.innerHTML = '<div class="status-text-muted">Öneriler yükleniyor...</div>';
 
     fullDataPromise
         .then(async fullData => {
@@ -1386,7 +1386,7 @@ async function renderMovie(
                         'fas fa-bullhorn';
 
                     directorIcon.style.cssText =
-                        'color:var(--accent-color);' +
+                        'color:var(--accent-text);' +
                         'margin-right:5px;';
 
                     directorLink.setAttribute('role', 'button');
@@ -1641,7 +1641,7 @@ async function renderMovie(
                     );
                 } else {
                     castContainer.innerHTML =
-                        "<div style='color:#ccc'>Oyuncu bilgisi bulunamadı.</div>";
+                        '<div class="status-text-muted">Oyuncu bilgisi bulunamadı.</div>';
                 }
             }
 
@@ -1809,7 +1809,7 @@ async function renderMovie(
                     );
                 } else {
                     recContainer.innerHTML =
-                        "<div style='color:#ccc'>Öneri bulunamadı.</div>";
+                        '<div class="status-text-muted">Öneri bulunamadı.</div>';
                 }
             }
 
@@ -2216,7 +2216,7 @@ async function renderMovie(
         }).catch(err => {
             if (err.name === 'AbortError' || !isRouteContextCurrent(routeContext, 'movie', movieId)) return;
             console.error("Full fetch error", err);
-            castContainer.innerHTML = "<div style='color:red'>Veriler çekilemedi.</div>";
+            castContainer.innerHTML = '<div class="status-text-danger">Veriler çekilemedi.</div>';
         });
     } catch (error) {
         if (error.name === 'AbortError') return;
@@ -2368,7 +2368,7 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
                         [1,2,3,4,5,6,7,8,9,10]
                             .map(
                                 n =>
-                                    `<button type="button" data-rating="${n}" onclick="saveRating(${item.id}, ${n}, '${safeActionMediaType}')" aria-label="10 üzerinden ${n} puan ver" aria-pressed="${myRating === n ? 'true' : 'false'}" style="width:28px; height:28px; border-radius:5px; background:var(--primary-color); color:white; border:none; cursor:pointer;">${n}</button>`
+                                    `<button type="button" data-rating="${n}" onclick="saveRating(${item.id}, ${n}, '${safeActionMediaType}')" aria-label="10 üzerinden ${n} puan ver" aria-pressed="${myRating === n ? 'true' : 'false'}" style="width:28px; height:28px; border-radius:5px; background:var(--primary-fill); color:#ffffff; border:none; cursor:pointer;">${n}</button>`
                             )
                             .join('')
                     }
@@ -2607,7 +2607,7 @@ async function openTrailer(
             return;
         }
         container.innerHTML =
-            "<div style='color:red;text-align:center;padding-top:20%;'>Fragman yüklenirken hata oluştu!</div>";
+            '<div class="status-text-danger" style="text-align:center;padding-top:20%;">Fragman yüklenirken hata oluştu!</div>';
     } finally {
         if (movieTrailerRequest === requestToken) {
             movieTrailerRequest = null;
