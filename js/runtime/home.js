@@ -2558,10 +2558,133 @@ async function openCollection(
     }
 }
 
+let smartRecommendationsCache = null;
+let smartRecommendationsInFlight = null;
+let smartRecommendationsRequestId = 0;
+let smartRecommendationsCacheGeneration = 0;
+
+function clearSmartRecommendationsCache() {
+    smartRecommendationsCacheGeneration++;
+    smartRecommendationsCache = null;
+    smartRecommendationsInFlight = null;
+    const list =
+        typeof document !== 'undefined' &&
+        typeof document.getElementById === 'function'
+            ? document.getElementById('smart-recommendations-list')
+            : null;
+    if (list && list.dataset) {
+        delete list.dataset.smartRecsFingerprint;
+    }
+}
+
+function buildSmartRecommendationsFingerprint(
+    topMovies,
+    ratedWithScores,
+    ratings
+) {
+    const safeRatings =
+        ratings &&
+        typeof ratings === 'object' &&
+        !Array.isArray(ratings)
+            ? ratings
+            : {};
+
+    const topSeedKeys = topMovies
+        .map(movie => {
+            const movieId = normalizeTmdbId(movie?.id);
+            const mediaType =
+                normalizeMediaType(movie?.media_type, 'movie') || 'movie';
+            return movieId ? `${mediaType}:${movieId}` : null;
+        })
+        .filter(Boolean)
+        .sort();
+
+    const ratedKeySet = new Set();
+    ratedWithScores.forEach(movie => {
+        const movieId = normalizeTmdbId(movie?.id);
+        const mediaType =
+            normalizeMediaType(movie?.media_type, 'movie') || 'movie';
+        if (movieId) {
+            ratedKeySet.add(`${mediaType}:${movieId}`);
+        }
+    });
+
+    Object.entries(safeRatings).forEach(([rawKey, rawVal]) => {
+        if (normalizeUserRating(rawVal) === null) return;
+        const compositeMatch = /^((?:movie|tv)):(\d+)$/.exec(rawKey);
+        if (compositeMatch) {
+            const safeId = normalizeTmdbId(compositeMatch[2]);
+            if (safeId) {
+                ratedKeySet.add(`${compositeMatch[1]}:${safeId}`);
+            }
+            return;
+        }
+        const bareId = normalizeTmdbId(rawKey);
+        if (!bareId) return;
+        const hasMovieComposite =
+            normalizeUserRating(safeRatings[`movie:${bareId}`]) !== null;
+        const hasTvComposite =
+            normalizeUserRating(safeRatings[`tv:${bareId}`]) !== null;
+        if (!hasMovieComposite && !hasTvComposite) {
+            ratedKeySet.add(`movie:${bareId}`);
+            ratedKeySet.add(`tv:${bareId}`);
+        }
+    });
+
+    const sortedRatedKeys = Array.from(ratedKeySet).sort();
+    return JSON.stringify({
+        seeds: topSeedKeys,
+        rated: sortedRatedKeys
+    });
+}
+
+function renderSmartRecommendationMovies(
+    movies,
+    fingerprint,
+    routeContext = null
+) {
+    const list =
+        typeof document !== 'undefined' &&
+        typeof document.getElementById === 'function'
+            ? document.getElementById('smart-recommendations-list')
+            : null;
+    if (!list) return;
+
+    const html = typeof createMovieCardsBatch === 'function'
+        ? createMovieCardsBatch(movies, null, 'smart')
+        : movies.map(item => createMovieCard(item, item.media_type, 'smart')).join('');
+
+    // Trusted renderer:
+    // createMovieCard() 2A'da
+    // external veriler için sertleştirildi.
+    list.innerHTML = html;
+    if (list.dataset) {
+        list.dataset.smartRecsFingerprint = fingerprint;
+    }
+
+    movies.forEach(item => {
+        const itemId = normalizeTmdbId(item?.id);
+        const mediaType = normalizeMediaType(item?.media_type, 'movie');
+
+        if (!itemId || !mediaType) {
+            return;
+        }
+
+        fetchAndInjectProviders(
+            itemId,
+            mediaType,
+            item,
+            routeContext
+        );
+    });
+}
+
 async function loadSmartRecommendations(
     routeContext = null,
     expectedPage = null
 ) {
+    const requestId = ++smartRecommendationsRequestId;
+
     const rated = typeof safeReadStorage === 'function'
         ? safeReadStorage('ratedMovies', [])
         : [];
@@ -2587,6 +2710,9 @@ async function loadSmartRecommendations(
             }
 
             if (list) {
+                if (list.dataset) {
+                    delete list.dataset.smartRecsFingerprint;
+                }
                 list.innerHTML = `
                     <div class="recommendations-empty-state" style="grid-column: 1 / -1; text-align: center; padding: 30px 15px; color: var(--text-muted);">
                         <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-color); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
@@ -2597,10 +2723,17 @@ async function loadSmartRecommendations(
             }
         };
 
-    if (rated.length === 0) {
+    if (!Array.isArray(rated) || rated.length === 0) {
         showNoRatings();
         return;
     }
+
+    const safeRatings =
+        ratings &&
+        typeof ratings === 'object' &&
+        !Array.isArray(ratings)
+            ? ratings
+            : {};
 
     const ratedWithScores =
         rated
@@ -2627,12 +2760,12 @@ async function loadSmartRecommendations(
                 const userRating =
                     (typeof getUserRatingForMedia === 'function'
                         ? getUserRatingForMedia(
-                              ratings,
+                              safeRatings,
                               movieId,
                               mediaType
                           )
                         : normalizeUserRating(
-                              ratings[String(movieId)]
+                              safeRatings[String(movieId)]
                           )) ?? 5;
 
                 return {
@@ -2659,507 +2792,585 @@ async function loadSmartRecommendations(
             'block';
     }
 
-    showSkeletons(
-        'smart-recommendations-list',
-        14
+    ratedWithScores.sort(
+        (a, b) =>
+            b.user_rating -
+            a.user_rating
     );
 
-    try {
-        const isHomeBackgroundCall =
-            Boolean(routeContext) &&
-            !document.getElementById('profile')?.classList.contains('active-tab');
-
-        if (isHomeBackgroundCall) {
-            await waitForHomeDeferredStage(
-                null,
-                routeContext.signal,
-                { idleTimeoutMs: 600, fallbackDelayMs: 200 }
-            );
-            if (
-                expectedPage &&
-                !isRouteContextCurrent(routeContext, expectedPage)
-            ) {
-                return;
-            }
-        }
-
-        ratedWithScores.sort(
-            (a, b) =>
-                b.user_rating -
-                a.user_rating
+    const topMovies =
+        ratedWithScores.slice(
+            0,
+            5
         );
 
-        const topMovies =
-            ratedWithScores.slice(
-                0,
-                5
-            );
+    const fingerprint = buildSmartRecommendationsFingerprint(
+        topMovies,
+        ratedWithScores,
+        safeRatings
+    );
 
-        const recommendationChunks =
-            await runHomeTasksWithConcurrency(
-                topMovies,
-                3,
-                async movie => {
-                    const movieId =
-                        normalizeTmdbId(
-                            movie.id
-                        );
+    if (routeContext?.signal?.aborted) {
+        return;
+    }
 
-                    const mediaType =
-                        normalizeMediaType(
-                            movie.media_type,
-                            'movie'
-                        );
-
-                    if (
-                        !movieId ||
-                        !mediaType
-                    ) {
-                        return [];
-                    }
-
-                    const res =
-                        await fetch(
-                            `${BASE_URL}/${mediaType}/${movieId}/recommendations?language=tr-TR`,
-                            {
-                                signal:
-                                    routeContext
-                                        ?.signal
-                            }
-                        );
-
-                    if (!res.ok) {
-                        return [];
-                    }
-
-                    const data =
-                        await res.json();
-
-                    if (
-                        !Array.isArray(
-                            data?.results
-                        )
-                    ) {
-                        return [];
-                    }
-
-                    return data.results.map(rec => ({
-                        ...rec,
-                        media_type:
-                            normalizeMediaType(
-                                rec?.media_type,
-                                mediaType
-                            ) || mediaType
-                    }));
-                }
-            );
-
-        let recommendedMovies =
-            recommendationChunks.flat();
-
-        const blockedGenres = [
-            99,
-            10767,
-            10763,
-            10764
-        ];
-
-        const blockedTitleWords = [
-            'making of',
-            'behind the scenes',
-            'assembled',
-            'the making',
-            'xxx',
-            'erotic',
-            'sex'
-        ];
-
-        recommendedMovies =
-            recommendedMovies.filter(
-                movie => {
-                    const movieId =
-                        normalizeTmdbId(
-                            movie?.id
-                        );
-
-                    if (!movieId) {
-                        return false;
-                    }
-
-                    if (
-                        Array.isArray(
-                            movie
-                                .genre_ids
-                        ) &&
-                        blockedGenres.some(
-                            genre =>
-                                movie
-                                    .genre_ids
-                                    .includes(
-                                        genre
-                                    )
-                        )
-                    ) {
-                        return false;
-                    }
-
-                    const title =
-                        String(
-                            movie.title ||
-                            movie.name ||
-                            ''
-                        )
-                            .toLowerCase();
-
-                    if (
-                        blockedTitleWords
-                            .some(word =>
-                                title.includes(
-                                    word
-                                )
-                            )
-                    ) {
-                        return false;
-                    }
-
-                    if (
-                        !movie.poster_path
-                    ) {
-                        return false;
-                    }
-
-                    if (
-                        movie.adult ===
-                        true
-                    ) {
-                        return false;
-                    }
-
-                    const voteAverage =
-                        Number(
-                            movie
-                                .vote_average
-                        );
-
-                    if (
-                        !Number.isFinite(
-                            voteAverage
-                        ) ||
-                        voteAverage < 5
-                    ) {
-                        return false;
-                    }
-
-                    movie.id =
-                        movieId;
-
-                    return true;
-                }
-            );
-
-        const seen =
-            new Set();
-
-        recommendedMovies =
-            recommendedMovies.filter(
-                movie => {
-                    const movieId =
-                        normalizeTmdbId(
-                            movie.id
-                        );
-
-                    if (!movieId) {
-                        return false;
-                    }
-
-                    const recMediaType =
-                        inferItemMediaType(
-                            movie,
-                            'movie'
-                        );
-
-                    const compositeKey =
-                        `${recMediaType}:${movieId}`;
-
-                    if (
-                        seen.has(
-                            compositeKey
-                        )
-                    ) {
-                        return false;
-                    }
-
-                    seen.add(
-                        compositeKey
-                    );
-
-                    const alreadyRated =
-                        (typeof getUserRatingForMedia === 'function'
-                            ? getUserRatingForMedia(
-                                  ratings,
-                                  movieId,
-                                  recMediaType
-                              )
-                            : normalizeUserRating(
-                                  ratings[
-                                      String(
-                                          movieId
-                                      )
-                                  ]
-                              )) !== null;
-
-                    return (
-                        !alreadyRated
-                    );
-                }
-            );
-
-        recommendedMovies.sort(
-            (a, b) => {
-                const scoreA =
-                    (
-                        Number(
-                            a
-                                .vote_average
-                        ) ||
-                        0
-                    ) *
-                    Math.log10(
-                        (
-                            Number(
-                                a
-                                    .vote_count
-                            ) ||
-                            0
-                        ) +
-                        1
-                    );
-
-                const scoreB =
-                    (
-                        Number(
-                            b
-                                .vote_average
-                        ) ||
-                        0
-                    ) *
-                    Math.log10(
-                        (
-                            Number(
-                                b
-                                    .vote_count
-                            ) ||
-                            0
-                        ) +
-                        1
-                    );
-
-                return (
-                    scoreB -
-                    scoreA
-                );
-            }
-        );
-
-        let finalMovies =
-            recommendedMovies.slice(
-                0,
-                14
-            );
-
-        if (
-            finalMovies.length <
-            14
-        ) {
-            const res =
-                await fetch(
-                    `${BASE_URL}/discover/movie?language=tr-TR&sort_by=vote_average.desc&vote_count.gte=1000&without_genres=99`,
-                    {
-                        signal:
-                            routeContext
-                                ?.signal
-                    }
-                );
-
-            const data =
-                await res.json();
-
-            const extraResults =
-                Array.isArray(
-                    data?.results
-                )
-                    ? data.results
-                    : [];
-
-            const extra =
-                extraResults.filter(
-                    movie => {
-                        const movieId =
-                            normalizeTmdbId(
-                                movie?.id
-                            );
-
-                        if (!movieId) {
-                            return false;
-                        }
-
-                        const compositeKey =
-                            `movie:${movieId}`;
-
-                        if (
-                            seen.has(
-                                compositeKey
-                            )
-                        ) {
-                            return false;
-                        }
-
-                        const alreadyRatedExtra =
-                            (typeof getUserRatingForMedia === 'function'
-                                ? getUserRatingForMedia(
-                                      ratings,
-                                      movieId,
-                                      'movie'
-                                  )
-                                : normalizeUserRating(
-                                      ratings[
-                                          String(
-                                              movieId
-                                          )
-                                      ]
-                                  )) !== null;
-
-                        if (alreadyRatedExtra) {
-                            return false;
-                        }
-
-                        if (
-                            !movie.poster_path ||
-                            movie.adult ===
-                                true
-                        ) {
-                            return false;
-                        }
-
-                        const voteAverage =
-                            Number(
-                                movie
-                                    .vote_average
-                            );
-
-                        if (
-                            !Number.isFinite(
-                                voteAverage
-                            ) ||
-                            voteAverage <
-                                7
-                        ) {
-                            return false;
-                        }
-
-                        movie.id =
-                            movieId;
-                        movie.media_type =
-                            'movie';
-
-                        seen.add(
-                            compositeKey
-                        );
-
-                        return true;
-                    }
-                );
-
-            finalMovies.push(
-                ...extra.slice(
-                    0,
-                    14 -
-                    finalMovies.length
-                )
-            );
-        }
-
-        const normalizedFinalMovies = [];
-
-        finalMovies.forEach(item => {
-            const itemId =
-                normalizeTmdbId(
-                    item?.id
-                );
-
-            if (!itemId) {
-                return;
-            }
-
-            const mediaType =
-                normalizeMediaType(
-                    item
-                        ?.media_type,
-                    'movie'
-                );
-
-            if (!mediaType) {
-                return;
-            }
-
-            item.id =
-                itemId;
-
-            item.media_type =
-                mediaType;
-
-            normalizedFinalMovies.push(item);
-        });
-
-        const html = typeof createMovieCardsBatch === 'function'
-            ? createMovieCardsBatch(normalizedFinalMovies, null, 'smart')
-            : normalizedFinalMovies.map(item => createMovieCard(item, item.media_type, 'smart')).join('');
-
+    if (
+        smartRecommendationsCache &&
+        smartRecommendationsCache.fingerprint === fingerprint
+    ) {
         if (
             routeContext &&
             expectedPage &&
-            !isRouteContextCurrent(
-                routeContext,
-                expectedPage
-            )
+            !isRouteContextCurrent(routeContext, expectedPage)
+        ) {
+            return;
+        }
+        const alreadyRendered = Boolean(
+            list &&
+            list.dataset?.smartRecsFingerprint === fingerprint &&
+            (typeof list.querySelector !== 'function' || list.querySelector('.movie-card:not(.skeleton-card)'))
+        );
+        if (!alreadyRendered) {
+            renderSmartRecommendationMovies(
+                smartRecommendationsCache.movies,
+                fingerprint,
+                routeContext
+            );
+        }
+        return;
+    }
+
+    try {
+        let fetchPromise = null;
+
+        if (
+            smartRecommendationsInFlight &&
+            smartRecommendationsInFlight.fingerprint === fingerprint &&
+            !smartRecommendationsInFlight.signal?.aborted
+        ) {
+            fetchPromise = smartRecommendationsInFlight.promise;
+        } else {
+            if (list && list.dataset) {
+                delete list.dataset.smartRecsFingerprint;
+            }
+            showSkeletons(
+                'smart-recommendations-list',
+                14
+            );
+
+            const isHomeBackgroundCall =
+                Boolean(routeContext) &&
+                !document.getElementById('profile')?.classList.contains('active-tab');
+
+            if (isHomeBackgroundCall) {
+                await waitForHomeDeferredStage(
+                    null,
+                    routeContext.signal,
+                    { idleTimeoutMs: 600, fallbackDelayMs: 200 }
+                );
+                if (
+                    requestId !== smartRecommendationsRequestId ||
+                    routeContext?.signal?.aborted ||
+                    (expectedPage &&
+                        !isRouteContextCurrent(routeContext, expectedPage))
+                ) {
+                    return;
+                }
+            }
+
+            if (
+                smartRecommendationsCache &&
+                smartRecommendationsCache.fingerprint === fingerprint
+            ) {
+                renderSmartRecommendationMovies(
+                    smartRecommendationsCache.movies,
+                    fingerprint,
+                    routeContext
+                );
+                return;
+            }
+
+            if (
+                smartRecommendationsInFlight &&
+                smartRecommendationsInFlight.fingerprint === fingerprint &&
+                !smartRecommendationsInFlight.signal?.aborted
+            ) {
+                fetchPromise = smartRecommendationsInFlight.promise;
+            } else {
+                const fetchSignal = routeContext?.signal;
+                const cacheGeneration = smartRecommendationsCacheGeneration;
+
+                const startedPromise = (async () => {
+                    let hasFetchError = false;
+
+                    const recommendationChunks =
+                        await runHomeTasksWithConcurrency(
+                            topMovies,
+                            3,
+                            async movie => {
+                                const movieId =
+                                    normalizeTmdbId(
+                                        movie.id
+                                    );
+
+                                const mediaType =
+                                    normalizeMediaType(
+                                        movie.media_type,
+                                        'movie'
+                                    );
+
+                                if (
+                                    !movieId ||
+                                    !mediaType
+                                ) {
+                                    return [];
+                                }
+
+                                const res =
+                                    await fetch(
+                                        `${BASE_URL}/${mediaType}/${movieId}/recommendations?language=tr-TR`,
+                                        {
+                                            signal: fetchSignal
+                                        }
+                                    );
+
+                                if (!res.ok) {
+                                    hasFetchError = true;
+                                    return [];
+                                }
+
+                                const data =
+                                    await res.json();
+
+                                if (
+                                    !Array.isArray(
+                                        data?.results
+                                    )
+                                ) {
+                                    return [];
+                                }
+
+                                return data.results.map(rec => ({
+                                    ...rec,
+                                    media_type:
+                                        normalizeMediaType(
+                                            rec?.media_type,
+                                            mediaType
+                                        ) || mediaType
+                                }));
+                            }
+                        );
+
+                    let recommendedMovies =
+                        recommendationChunks.flat();
+
+                    const blockedGenres = [
+                        99,
+                        10767,
+                        10763,
+                        10764
+                    ];
+
+                    const blockedTitleWords = [
+                        'making of',
+                        'behind the scenes',
+                        'assembled',
+                        'the making',
+                        'xxx',
+                        'erotic',
+                        'sex'
+                    ];
+
+                    recommendedMovies =
+                        recommendedMovies.filter(
+                            movie => {
+                                const movieId =
+                                    normalizeTmdbId(
+                                        movie?.id
+                                    );
+
+                                if (!movieId) {
+                                    return false;
+                                }
+
+                                if (
+                                    Array.isArray(
+                                        movie
+                                            .genre_ids
+                                    ) &&
+                                    blockedGenres.some(
+                                        genre =>
+                                            movie
+                                                .genre_ids
+                                                .includes(
+                                                    genre
+                                                )
+                                    )
+                                ) {
+                                    return false;
+                                }
+
+                                const title =
+                                    String(
+                                        movie.title ||
+                                        movie.name ||
+                                        ''
+                                    )
+                                        .toLowerCase();
+
+                                if (
+                                    blockedTitleWords
+                                        .some(word =>
+                                            title.includes(
+                                                word
+                                            )
+                                        )
+                                ) {
+                                    return false;
+                                }
+
+                                if (
+                                    !movie.poster_path
+                                ) {
+                                    return false;
+                                }
+
+                                if (
+                                    movie.adult ===
+                                    true
+                                ) {
+                                    return false;
+                                }
+
+                                const voteAverage =
+                                    Number(
+                                        movie
+                                            .vote_average
+                                    );
+
+                                if (
+                                    !Number.isFinite(
+                                        voteAverage
+                                    ) ||
+                                    voteAverage < 5
+                                ) {
+                                    return false;
+                                }
+
+                                movie.id =
+                                    movieId;
+
+                                return true;
+                            }
+                        );
+
+                    const seen =
+                        new Set();
+
+                    recommendedMovies =
+                        recommendedMovies.filter(
+                            movie => {
+                                const movieId =
+                                    normalizeTmdbId(
+                                        movie.id
+                                    );
+
+                                if (!movieId) {
+                                    return false;
+                                }
+
+                                const recMediaType =
+                                    inferItemMediaType(
+                                        movie,
+                                        'movie'
+                                    );
+
+                                const compositeKey =
+                                    `${recMediaType}:${movieId}`;
+
+                                if (
+                                    seen.has(
+                                        compositeKey
+                                    )
+                                ) {
+                                    return false;
+                                }
+
+                                seen.add(
+                                    compositeKey
+                                );
+
+                                const alreadyRated =
+                                    (typeof getUserRatingForMedia === 'function'
+                                        ? getUserRatingForMedia(
+                                              safeRatings,
+                                              movieId,
+                                              recMediaType
+                                          )
+                                        : normalizeUserRating(
+                                              safeRatings[
+                                                  String(
+                                                      movieId
+                                                  )
+                                              ]
+                                          )) !== null;
+
+                                return (
+                                    !alreadyRated
+                                );
+                            }
+                        );
+
+                    recommendedMovies.sort(
+                        (a, b) => {
+                            const scoreA =
+                                (
+                                    Number(
+                                        a
+                                            .vote_average
+                                    ) ||
+                                    0
+                                ) *
+                                Math.log10(
+                                    (
+                                        Number(
+                                            a
+                                                .vote_count
+                                        ) ||
+                                        0
+                                    ) +
+                                    1
+                                );
+
+                            const scoreB =
+                                (
+                                    Number(
+                                        b
+                                            .vote_average
+                                    ) ||
+                                    0
+                                ) *
+                                Math.log10(
+                                    (
+                                        Number(
+                                            b
+                                                .vote_count
+                                        ) ||
+                                        0
+                                    ) +
+                                    1
+                                );
+
+                            return (
+                                scoreB -
+                                scoreA
+                            );
+                        }
+                    );
+
+                    let finalMovies =
+                        recommendedMovies.slice(
+                            0,
+                            14
+                        );
+
+                    if (
+                        finalMovies.length <
+                        14
+                    ) {
+                        const res =
+                            await fetch(
+                                `${BASE_URL}/discover/movie?language=tr-TR&sort_by=vote_average.desc&vote_count.gte=1000&without_genres=99`,
+                                {
+                                    signal: fetchSignal
+                                }
+                            );
+
+                        if (!res.ok) {
+                            hasFetchError = true;
+                        } else {
+                            const data =
+                                await res.json();
+
+                            const extraResults =
+                                Array.isArray(
+                                    data?.results
+                                )
+                                    ? data.results
+                                    : [];
+
+                            const extra =
+                                extraResults.filter(
+                                    movie => {
+                                        const movieId =
+                                            normalizeTmdbId(
+                                                movie?.id
+                                            );
+
+                                        if (!movieId) {
+                                            return false;
+                                        }
+
+                                        const compositeKey =
+                                            `movie:${movieId}`;
+
+                                        if (
+                                            seen.has(
+                                                compositeKey
+                                            )
+                                        ) {
+                                            return false;
+                                        }
+
+                                        const alreadyRatedExtra =
+                                            (typeof getUserRatingForMedia === 'function'
+                                                ? getUserRatingForMedia(
+                                                      safeRatings,
+                                                      movieId,
+                                                      'movie'
+                                                  )
+                                                : normalizeUserRating(
+                                                      safeRatings[
+                                                          String(
+                                                              movieId
+                                                          )
+                                                      ]
+                                                  )) !== null;
+
+                                        if (alreadyRatedExtra) {
+                                            return false;
+                                        }
+
+                                        if (
+                                            !movie.poster_path ||
+                                            movie.adult ===
+                                                true
+                                        ) {
+                                            return false;
+                                        }
+
+                                        const voteAverage =
+                                            Number(
+                                                movie
+                                                    .vote_average
+                                            );
+
+                                        if (
+                                            !Number.isFinite(
+                                                voteAverage
+                                            ) ||
+                                            voteAverage <
+                                                7
+                                        ) {
+                                            return false;
+                                        }
+
+                                        movie.id =
+                                            movieId;
+                                        movie.media_type =
+                                            'movie';
+
+                                        seen.add(
+                                            compositeKey
+                                        );
+
+                                        return true;
+                                    }
+                                );
+
+                            finalMovies.push(
+                                ...extra.slice(
+                                    0,
+                                    14 -
+                                    finalMovies.length
+                                )
+                            );
+                        }
+                    }
+
+                    const normalizedFinalMovies = [];
+
+                    finalMovies.forEach(item => {
+                        const itemId =
+                            normalizeTmdbId(
+                                item?.id
+                            );
+
+                        if (!itemId) {
+                            return;
+                        }
+
+                        const mediaType =
+                            normalizeMediaType(
+                                item
+                                    ?.media_type,
+                                'movie'
+                            );
+
+                        if (!mediaType) {
+                            return;
+                        }
+
+                        item.id =
+                            itemId;
+
+                        item.media_type =
+                            mediaType;
+
+                        normalizedFinalMovies.push(item);
+                    });
+
+                    const cacheable =
+                        !hasFetchError &&
+                        !fetchSignal?.aborted &&
+                        cacheGeneration === smartRecommendationsCacheGeneration;
+
+                    if (cacheable) {
+                        smartRecommendationsCache = {
+                            fingerprint,
+                            movies: normalizedFinalMovies
+                        };
+                    }
+
+                    return normalizedFinalMovies;
+                })();
+
+                smartRecommendationsInFlight = {
+                    fingerprint,
+                    promise: startedPromise,
+                    signal: fetchSignal
+                };
+
+                startedPromise.finally(() => {
+                    if (smartRecommendationsInFlight?.promise === startedPromise) {
+                        smartRecommendationsInFlight = null;
+                    }
+                }).catch(() => {}); // Hata, aşağıdaki await üzerinden catch bloğunda ele alınır.
+
+                fetchPromise = startedPromise;
+            }
+        }
+
+        const normalizedFinalMovies = await fetchPromise;
+
+        if (
+            requestId !== smartRecommendationsRequestId ||
+            routeContext?.signal?.aborted ||
+            (routeContext &&
+                expectedPage &&
+                !isRouteContextCurrent(
+                    routeContext,
+                    expectedPage
+                ))
         ) {
             return;
         }
 
-        if (list) {
-            // Trusted renderer:
-            // createMovieCard() 2A'da
-            // external veriler için sertleştirildi.
-            list.innerHTML =
-                html;
-
-            finalMovies.forEach(item => {
-                const itemId =
-                    normalizeTmdbId(
-                        item?.id
-                    );
-
-                const mediaType =
-                    normalizeMediaType(
-                        item?.media_type,
-                        'movie'
-                    );
-
-                if (
-                    !itemId ||
-                    !mediaType
-                ) {
-                    return;
-                }
-
-                fetchAndInjectProviders(
-                    itemId,
-                    mediaType,
-                    item,
-                    routeContext
-                );
-            });
-        }
+        renderSmartRecommendationMovies(
+            normalizedFinalMovies,
+            fingerprint,
+            routeContext
+        );
     } catch (e) {
         if (
             e.name ===
