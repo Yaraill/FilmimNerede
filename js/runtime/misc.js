@@ -203,53 +203,6 @@ document.addEventListener('mousemove', (e) => {
 
 // V19 Mega Update Functions
 
-
-
-function makeScrollable(container) {
-    if (!container || container.dataset.isScrollable) return;
-    container.dataset.isScrollable = "true";
-    
-    let isDown = false;
-    let startX;
-    let scrollLeft;
-    let isDragging = false;
-
-    container.addEventListener('mousedown', (e) => {
-        isDown = true;
-        isDragging = false;
-        container.classList.add('active');
-        startX = e.pageX - container.offsetLeft;
-        scrollLeft = container.scrollLeft;
-    });
-    container.addEventListener('mouseleave', () => {
-        isDown = false;
-        container.classList.remove('active');
-    });
-    container.addEventListener('mouseup', () => {
-        isDown = false;
-        container.classList.remove('active');
-    });
-    container.addEventListener('mousemove', (e) => {
-        if (!isDown) return;
-        e.preventDefault();
-        const x = e.pageX - container.offsetLeft;
-        const walk = (x - startX) * 2;
-        if (Math.abs(walk) > 5) isDragging = true;
-        container.scrollLeft = scrollLeft - walk;
-    });
-    container.addEventListener('click', (e) => {
-        if (isDragging) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
-    }, true);
-}
-
-// Discover Modal Events (Replaced with Inline Panel)
-document.addEventListener('DOMContentLoaded', () => {
-    // Legacy support if needed
-});
-
 function toggleAdvancedSearch() {
     const panel = document.getElementById('advanced-search-panel');
     const btn = document.getElementById('advanced-toggle-btn');
@@ -657,29 +610,41 @@ function switchGameTab(tabId, btnElem) {
     }
 }
 
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', () => {
-        const gameTabButtons = document.querySelectorAll('.games-tabs [role="tab"]');
-        if (gameTabButtons.length > 0) {
-            gameTabButtons.forEach((btn, index) => {
-                btn.addEventListener('keydown', (e) => {
-                    let targetIndex = -1;
-                    if (e.key === 'ArrowRight') {
-                        targetIndex = (index + 1) % gameTabButtons.length;
-                    } else if (e.key === 'ArrowLeft') {
-                        targetIndex = (index - 1 + gameTabButtons.length) % gameTabButtons.length;
-                    } else if (e.key === 'Home') {
-                        targetIndex = 0;
-                    } else if (e.key === 'End') {
-                        targetIndex = gameTabButtons.length - 1;
-                    }
-                    if (targetIndex !== -1) {
-                        e.preventDefault();
-                        gameTabButtons[targetIndex].focus();
-                        gameTabButtons[targetIndex].click();
-                    }
-                });
+let gameTabKeyboardBound = false;
+
+function bindGameTabKeyboardNavigation() {
+    if (gameTabKeyboardBound || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+    const gameTabButtons = document.querySelectorAll('.games-tabs [role="tab"]');
+    if (gameTabButtons.length > 0) {
+        gameTabKeyboardBound = true;
+        gameTabButtons.forEach((btn, index) => {
+            btn.addEventListener('keydown', (e) => {
+                let targetIndex = -1;
+                if (e.key === 'ArrowRight') {
+                    targetIndex = (index + 1) % gameTabButtons.length;
+                } else if (e.key === 'ArrowLeft') {
+                    targetIndex = (index - 1 + gameTabButtons.length) % gameTabButtons.length;
+                } else if (e.key === 'Home') {
+                    targetIndex = 0;
+                } else if (e.key === 'End') {
+                    targetIndex = gameTabButtons.length - 1;
+                }
+                if (targetIndex !== -1) {
+                    e.preventDefault();
+                    gameTabButtons[targetIndex].focus();
+                    gameTabButtons[targetIndex].click();
+                }
             });
-        }
-    });
+        });
+    }
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(bindGameTabKeyboardNavigation);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindGameTabKeyboardNavigation, { once: true });
+    } else {
+        bindGameTabKeyboardNavigation();
+    }
 }

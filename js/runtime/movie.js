@@ -1,3 +1,38 @@
+const COLOR_THIEF_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.0/color-thief.umd.js';
+const COLOR_THIEF_SRI_INTEGRITY = 'sha512-5gayFJH2if1OExccimIYUfygbKxdorNUfihQJtcwR2U1uDGf4JSw4PUmTOnssdCAIomst/UV5hoqO7U17c4M7w==';
+let colorThiefLoadPromise = null;
+
+function ensureColorThiefLoaded() {
+    if (typeof ColorThief === 'function') {
+        return Promise.resolve(ColorThief);
+    }
+    if (colorThiefLoadPromise) {
+        return colorThiefLoadPromise;
+    }
+    if (typeof document === 'undefined' || !document.head) {
+        return Promise.resolve(null);
+    }
+
+    colorThiefLoadPromise = new Promise(resolve => {
+        const script = document.createElement('script');
+        script.src = COLOR_THIEF_CDN_URL;
+        script.integrity = COLOR_THIEF_SRI_INTEGRITY;
+        script.crossOrigin = 'anonymous';
+        script.async = true;
+        script.onload = () => {
+            resolve(typeof ColorThief === 'function' ? ColorThief : null);
+        };
+        script.onerror = () => {
+            script.remove();
+            colorThiefLoadPromise = null;
+            resolve(null);
+        };
+        document.head.appendChild(script);
+    });
+
+    return colorThiefLoadPromise;
+}
+
 function normalizeImdbRating(value) {
     let numeric = null;
 
@@ -584,12 +619,14 @@ async function renderMovie(
     posterImgElem.crossOrigin = 'anonymous';
     posterImgElem.alt = detailTitle;
 
-    // Dynamic Theme (ColorThief)
+    // Dynamic Theme (ColorThief - on demand)
+    ensureColorThiefLoaded();
     posterImgElem.onload = function() {
         if (!isRouteContextCurrent(routeContext, 'movie', movieId)) return;
-        try {
-            if (typeof ColorThief !== 'undefined') {
-                const colorThief = new ColorThief();
+        ensureColorThiefLoaded().then(ColorThiefCtor => {
+            if (!ColorThiefCtor || !isRouteContextCurrent(routeContext, 'movie', movieId)) return;
+            try {
+                const colorThief = new ColorThiefCtor();
                 const color = colorThief.getColor(posterImgElem);
                 if (color) {
                     document.documentElement.style.setProperty('--primary-color', `rgb(${color[0]}, ${color[1]}, ${color[2]})`);
@@ -600,10 +637,10 @@ async function renderMovie(
                     const accentB = Math.min(255, color[2] + 50);
                     document.documentElement.style.setProperty('--accent-color', `rgb(${accentR}, ${accentG}, ${accentB})`);
                 }
+            } catch(e) {
+                console.log("ColorThief couldn't extract color:", e);
             }
-        } catch(e) {
-            console.log("ColorThief couldn't extract color:", e);
-        }
+        });
     };
 
     const showPoster = posterUrl => {
@@ -1006,7 +1043,9 @@ async function renderMovie(
         'recentlyViewed',
         JSON.stringify(recent)
     );
-    renderRecentlyViewed(routeContext);
+    if (typeof renderRecentlyViewed === 'function' && !renderRecentlyViewed.__lazyStub) {
+        renderRecentlyViewed(routeContext);
+    }
 
     const castContainer = document.getElementById('details-cast');
     const recContainer = document.getElementById('details-recommendations');
@@ -1446,36 +1485,49 @@ async function renderMovie(
                                 return;
                             }
 
-                            try {
-                                const colorThief =
-                                    new ColorThief();
-
-                                const color =
-                                    colorThief.getColor(
-                                        img
-                                    );
-
-                                const rgb =
-                                    `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
-
-                                const dirBadge =
-                                    document.getElementById(
-                                        'director-badge-container'
-                                    );
-
-                                if (dirBadge) {
-                                    dirBadge.style.background =
-                                        rgb;
-
-                                    dirBadge.style.boxShadow =
-                                        `0 4px 15px rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.5)`;
-
-                                    dirBadge.style.border =
-                                        `1px solid rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
+                            ensureColorThiefLoaded().then(ColorThiefCtor => {
+                                if (
+                                    !ColorThiefCtor ||
+                                    !isRouteContextCurrent(
+                                        routeContext,
+                                        'movie',
+                                        movieId
+                                    )
+                                ) {
+                                    return;
                                 }
-                            } catch (error) {
-                                // Tema rengi opsiyonel.
-                            }
+
+                                try {
+                                    const colorThief =
+                                        new ColorThiefCtor();
+
+                                    const color =
+                                        colorThief.getColor(
+                                            img
+                                        );
+
+                                    const rgb =
+                                        `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
+
+                                    const dirBadge =
+                                        document.getElementById(
+                                            'director-badge-container'
+                                        );
+
+                                    if (dirBadge) {
+                                        dirBadge.style.background =
+                                            rgb;
+
+                                        dirBadge.style.boxShadow =
+                                            `0 4px 15px rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.5)`;
+
+                                        dirBadge.style.border =
+                                            `1px solid rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
+                                    }
+                                } catch (e) {
+                                    // Tema rengi opsiyonel.
+                                }
+                            });
                         };
 
                         img.src =

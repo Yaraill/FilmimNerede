@@ -494,12 +494,76 @@ function renderSection(tabId, routeContext = null) {
         resetPlatformView(
             routeContext
         );
+        if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('misc').catch(err => {
+                console.error('Yardımcı modül yüklenemedi:', err);
+            });
+        }
     } else if (tabId === 'profile') {
-        loadProfile(routeContext);
-    } else if (tabId === 'shared-list' && typeof loadSharedList === 'function') {
-        loadSharedList(routeContext);
-    } else if (tabId === 'imax' && typeof loadImaxMap === 'function') {
-        loadImaxMap();
+        if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('importer').catch(err => {
+                console.error('İçe aktarma modülü yüklenemedi:', err);
+            });
+        }
+        const runProfile = () => {
+            if (routeContext && typeof isRouteContextCurrent === 'function' && !isRouteContextCurrent(routeContext, 'profile')) {
+                return;
+            }
+            if (typeof loadProfile === 'function') {
+                loadProfile(routeContext);
+            }
+        };
+        if (typeof isRuntimeScriptLoaded === 'function' && isRuntimeScriptLoaded('profile')) {
+            runProfile();
+        } else if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('profile').then(runProfile).catch(err => {
+                console.error('Profil modülü yüklenemedi:', err);
+            });
+        } else {
+            runProfile();
+        }
+    } else if (tabId === 'shared-list') {
+        const runSharedList = () => {
+            if (routeContext && typeof isRouteContextCurrent === 'function' && !isRouteContextCurrent(routeContext, 'list')) {
+                return;
+            }
+            if (typeof loadSharedList === 'function') {
+                loadSharedList(routeContext);
+            }
+        };
+        if (typeof isRuntimeScriptLoaded === 'function' && isRuntimeScriptLoaded('profile')) {
+            runSharedList();
+        } else if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('profile').then(runSharedList).catch(err => {
+                console.error('Paylaşılan liste modülü yüklenemedi:', err);
+            });
+        } else {
+            runSharedList();
+        }
+    } else if (tabId === 'imax') {
+        const runImax = () => {
+            if (routeContext && typeof isRouteContextCurrent === 'function' && !isRouteContextCurrent(routeContext, 'imax')) {
+                return;
+            }
+            if (typeof loadImaxMap === 'function') {
+                loadImaxMap();
+            }
+        };
+        if (typeof isRuntimeScriptLoaded === 'function' && isRuntimeScriptLoaded('misc')) {
+            runImax();
+        } else if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('misc').then(runImax).catch(err => {
+                console.error('IMAX harita modülü yüklenemedi:', err);
+            });
+        } else {
+            runImax();
+        }
+    } else if (tabId === 'games') {
+        if (typeof loadRuntimeScript === 'function') {
+            Promise.all([loadRuntimeScript('misc'), loadRuntimeScript('actor')]).catch(err => {
+                console.error('Oyunlar modülü yüklenemedi:', err);
+            });
+        }
     }
 }
 

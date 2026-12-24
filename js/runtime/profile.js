@@ -1552,7 +1552,12 @@ async function handleProfileBackupFileSelection(event) {
     }
 }
 
+let profileBackupControlsBound = false;
+
 function bindProfileBackupControls() {
+    if (profileBackupControlsBound || typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    profileBackupControlsBound = true;
+
     const exportButton = document.getElementById('profile-export-btn');
     const importButton = document.getElementById('profile-import-btn');
     const importInput = document.getElementById('profile-import-file');
@@ -1572,7 +1577,13 @@ function bindProfileBackupControls() {
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', bindProfileBackupControls);
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(bindProfileBackupControls);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindProfileBackupControls, { once: true });
+    } else {
+        bindProfileBackupControls();
+    }
 }
 
 function switchProfileTab(tabId, btnElem) {
@@ -1623,9 +1634,13 @@ function switchProfileTab(tabId, btnElem) {
     }
 }
 
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', () => {
+let profileTabKeyboardBound = false;
+
+function bindProfileTabKeyboardNavigation() {
+    if (profileTabKeyboardBound || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
     const profileTabs = document.querySelectorAll('.profile-tab-btn');
+    if (profileTabs.length === 0) return;
+    profileTabKeyboardBound = true;
     profileTabs.forEach((tabBtn, index) => {
         tabBtn.addEventListener('keydown', (e) => {
             const tabs = Array.from(document.querySelectorAll('.profile-tab-btn'));
@@ -1653,7 +1668,16 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
             }
         });
     });
-});
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(bindProfileTabKeyboardNavigation);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindProfileTabKeyboardNavigation, { once: true });
+    } else {
+        bindProfileTabKeyboardNavigation();
+    }
 }
 
 function renderTvTrackerSection() {
@@ -2424,8 +2448,11 @@ function renderProfileCollectionSection(section, routeContext = lastProfileRoute
     }
 }
 
+let profileListControlsBound = false;
+
 function bindProfileListControls() {
-    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    if (profileListControlsBound || typeof document === 'undefined' || typeof document.getElementById !== 'function' || typeof document.querySelectorAll !== 'function') return;
+    profileListControlsBound = true;
 
     ['watchlist', 'rated'].forEach(section => {
         const searchInput = document.getElementById(`${section}-search-input`);
@@ -2534,7 +2561,13 @@ function bindProfileListControls() {
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', bindProfileListControls);
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(bindProfileListControls);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindProfileListControls, { once: true });
+    } else {
+        bindProfileListControls();
+    }
 }
 
 function loadProfile(routeContext = null, { refreshCollectionSections = true, persistTrackedTvRuntime = true } = {}) {
@@ -5005,7 +5038,12 @@ function openBuiltSharedList() {
     if (!saved && typeof announceA11y === 'function') announceA11y('Seçki profiline kaydedilemedi.');
 }
 
+let shareListControlsBound = false;
+
 function bindShareListControls() {
+    if (shareListControlsBound || typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    shareListControlsBound = true;
+
     const title = document.getElementById('share-list-title-input');
     if (typeof title?.addEventListener === 'function') {
         title.addEventListener('input', () => {
@@ -5037,5 +5075,11 @@ function bindShareListControls() {
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', bindShareListControls);
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(bindShareListControls);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindShareListControls, { once: true });
+    } else {
+        bindShareListControls();
+    }
 }
