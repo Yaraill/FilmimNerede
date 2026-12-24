@@ -3051,11 +3051,15 @@ async function loadSeasonEpisodes(tvId, seasonNumber, routeContext = null, showM
                 card.classList.toggle('episode-watched', isWatched);
                 watchButton.classList.toggle('watched', isWatched);
                 watchButton.setAttribute('aria-pressed', String(isWatched));
-                watchButton.setAttribute('aria-label', `${safeSeasonNumber}. Sezon ${number}. Bölümü ${isWatched ? 'izlendi işaretini kaldır' : 'izlendi olarak işaretle'}`);
+                const visibleLabel = isWatched ? 'İzlendi' : 'İzledim';
+                watchButton.setAttribute(
+                    'aria-label',
+                    buildContextualAriaLabel(visibleLabel, `${safeSeasonNumber}. Sezon ${number}. Bölüm`)
+                );
                 const watchIcon = document.createElement('i');
                 watchIcon.className = isWatched ? 'fas fa-check-circle' : 'far fa-check-circle';
                 watchIcon.setAttribute('aria-hidden', 'true');
-                watchButton.replaceChildren(watchIcon, isWatched ? ' İzlendi' : ' İzledim');
+                watchButton.replaceChildren(watchIcon, ` ${visibleLabel}`);
                 const hideMarkUpTo = number <= 1 || number < firstUnwatched;
                 if (hideMarkUpTo && document.activeElement === markUpToButton) watchButton.focus();
                 markUpToButton.hidden = hideMarkUpTo;

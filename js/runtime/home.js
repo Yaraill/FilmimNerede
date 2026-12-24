@@ -1898,7 +1898,7 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
         poster;
 
     image.alt =
-        collectionName;
+        '';
 
     image.width = 320;
     image.height = 180;
@@ -1959,7 +1959,6 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
 
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-label', `${collectionName}, ${parts.length} Film`);
 
     card.append(
         image,

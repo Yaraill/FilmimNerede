@@ -336,6 +336,59 @@ async function runAccessibilityTests() {
                     return;
                 }
 
+                if (url.includes('/tv/301/season/1')) {
+                    req.respond({
+                        status: 200,
+                        headers,
+                        contentType: 'application/json',
+                        body: JSON.stringify({
+                            episodes: [
+                                {
+                                    episode_number: 1,
+                                    name: 'Pilot',
+                                    overview: 'İlk bölüm özeti.',
+                                    runtime: 48,
+                                    air_date: '2024-01-10'
+                                },
+                                {
+                                    episode_number: 2,
+                                    name: 'İkinci Bölüm',
+                                    overview: 'İkinci bölüm özeti.',
+                                    runtime: 50,
+                                    air_date: '2024-01-17'
+                                }
+                            ]
+                        })
+                    });
+                    return;
+                }
+
+                if (url.includes('/tv/301')) {
+                    req.respond({
+                        status: 200,
+                        headers,
+                        contentType: 'application/json',
+                        body: JSON.stringify({
+                            id: 301,
+                            media_type: 'tv',
+                            name: 'Accessible Series',
+                            overview: 'A series for WCAG 2.5.3 Label in Name verification.',
+                            poster_path: '/poster1.jpg',
+                            backdrop_path: '/backdrop.jpg',
+                            first_air_date: '2024-01-10',
+                            vote_average: 8.7,
+                            genres: [{ id: 18, name: 'Dram' }],
+                            seasons: [{ season_number: 1, name: 'Sezon 1', episode_count: 2 }],
+                            number_of_episodes: 2,
+                            external_ids: { imdb_id: 'tt1234567' },
+                            credits: { cast: [], crew: [] },
+                            recommendations: { results: [] },
+                            videos: { results: [] }
+                        })
+                    });
+                    return;
+                }
+
                 if (url.includes('/watch/providers')) {
                     req.respond({
                         status: 200,
@@ -910,14 +963,20 @@ async function runAccessibilityTests() {
             const read = el => el ? {
                 role: el.getAttribute('role'),
                 tabindex: el.getAttribute('tabindex'),
-                label: el.getAttribute('aria-label')
+                label: el.getAttribute('aria-label'),
+                text: el.textContent.replace(/\s+/g, ' ').trim()
             } : null;
             return { actor: read(actor), collection: read(collection), top10: read(top10) };
         });
         for (const [name, state] of Object.entries(homeCardSemantics)) {
             assert(state && state.role === 'button', `Journey H FAILED: ${name} card missing role=button`);
             assert(state.tabindex === '0', `Journey H FAILED: ${name} card tabindex is "${state.tabindex}"`);
-            assert(Boolean(state.label), `Journey H FAILED: ${name} card missing aria-label`);
+            if (name === 'collection') {
+                assert(state.label === null, `Journey H FAILED: collection card should use native text instead of aria-label, got "${state.label}"`);
+                assert(Boolean(state.text), 'Journey H FAILED: collection card missing visible text name');
+            } else {
+                assert(Boolean(state.label), `Journey H FAILED: ${name} card missing aria-label`);
+            }
         }
 
         await page.focus('#trending-actors-list .story-item');
@@ -992,7 +1051,7 @@ async function runAccessibilityTests() {
         await page.evaluate(() => switchTab(null, 'home'));
 
         const collectionSelector =
-            '#curated-collections-list .movie-card[aria-label^="Marvel Sinematik Evreni"]';
+            '#curated-collections-list .movie-card[data-collection-id="86311"]';
 
         await page.waitForFunction(
             selector => {
@@ -1929,6 +1988,125 @@ async function runAccessibilityTests() {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.getElementById('external-import-modal')?.classList.contains('active'));
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
+
+        // ==========================================
+        // LABEL IN NAME (WCAG 2.5.3) VERIFICATION
+        // ==========================================
+        console.log('\n--- Running Label in Name (WCAG 2.5.3) Verification ---');
+        const helperCheck = await page.evaluate(() => ({
+            isFn: typeof window.buildContextualAriaLabel === 'function',
+            normal: window.buildContextualAriaLabel('Fragman', 'Inception'),
+            trimmed: window.buildContextualAriaLabel('  Fragman  ', '  Inception  '),
+            emptyContext: window.buildContextualAriaLabel('Fragman', '   '),
+            turkishUnwatched: window.buildContextualAriaLabel('İzledim', '1. Sezon 1. Bölüm'),
+            turkishWatched: window.buildContextualAriaLabel('İzlendi', '1. Sezon 1. Bölüm')
+        }));
+        assert(helperCheck.isFn, 'Label in Name FAILED: window.buildContextualAriaLabel is not defined');
+        assert(helperCheck.normal === 'Fragman: Inception', `Label in Name FAILED: unexpected normal output "${helperCheck.normal}"`);
+        assert(helperCheck.trimmed === 'Fragman: Inception', `Label in Name FAILED: unexpected trimmed output "${helperCheck.trimmed}"`);
+        assert(helperCheck.emptyContext === 'Fragman', `Label in Name FAILED: unexpected emptyContext output "${helperCheck.emptyContext}"`);
+        assert(helperCheck.turkishUnwatched === 'İzledim: 1. Sezon 1. Bölüm', `Label in Name FAILED: unexpected turkishUnwatched output "${helperCheck.turkishUnwatched}"`);
+        assert(helperCheck.turkishWatched === 'İzlendi: 1. Sezon 1. Bölüm', `Label in Name FAILED: unexpected turkishWatched output "${helperCheck.turkishWatched}"`);
+
+        // 1. Trailer button (button.btn-trailer)
+        await page.evaluate(() => switchTab(null, 'platform'));
+        await page.waitForFunction(() => document.querySelector('#search-results button.btn-trailer') !== null);
+        const trailerBtnState = await page.$eval('#search-results button.btn-trailer', btn => ({
+            visibleText: btn.textContent.trim(),
+            ariaLabel: btn.getAttribute('aria-label') || ''
+        }));
+        assert(trailerBtnState.visibleText === 'Fragman', `Label in Name FAILED: trailer visible text is "${trailerBtnState.visibleText}"`);
+        assert(
+            trailerBtnState.ariaLabel === 'Fragman: Accessibility Inception',
+            `Label in Name FAILED: trailer aria-label is "${trailerBtnState.ariaLabel}", expected "Fragman: Accessibility Inception"`
+        );
+        assert(
+            trailerBtnState.ariaLabel.startsWith(trailerBtnState.visibleText),
+            `Label in Name FAILED: trailer aria-label "${trailerBtnState.ariaLabel}" does not start with "${trailerBtnState.visibleText}"`
+        );
+
+        // 2. Curated collection card (div[data-collection-id])
+        await page.evaluate(() => switchTab(null, 'home'));
+        await page.waitForFunction(() => document.querySelector('#curated-collections-list div[data-collection-id]') !== null, { timeout: 5000 });
+        const collectionCardState = await page.$eval('#curated-collections-list div[data-collection-id]', card => {
+            const img = card.querySelector('img');
+            const titleText = card.querySelector('h4')?.textContent?.trim() || '';
+            const countText = card.querySelector('p')?.textContent?.trim() || '';
+            return {
+                role: card.getAttribute('role'),
+                tabindex: card.getAttribute('tabindex'),
+                ariaLabel: card.getAttribute('aria-label'),
+                imgAlt: img ? img.getAttribute('alt') : null,
+                titleText,
+                countText,
+                visibleText: card.textContent.replace(/\s+/g, ' ').trim()
+            };
+        });
+        assert(collectionCardState.role === 'button', `Label in Name FAILED: collection card role is "${collectionCardState.role}"`);
+        assert(collectionCardState.tabindex === '0', `Label in Name FAILED: collection card tabindex is "${collectionCardState.tabindex}"`);
+        assert(collectionCardState.imgAlt === '', `Label in Name FAILED: collection poster alt is "${collectionCardState.imgAlt}", expected ""`);
+        assert(collectionCardState.ariaLabel === null, `Label in Name FAILED: collection card should not set aria-label, got "${collectionCardState.ariaLabel}"`);
+        assert(
+            collectionCardState.titleText.length > 0 && collectionCardState.countText.length > 0,
+            `Label in Name FAILED: collection card missing visible h4/p text: ${JSON.stringify(collectionCardState)}`
+        );
+        const collectionHandle = await page.$('#curated-collections-list div[data-collection-id]');
+        if (page.accessibility && typeof page.accessibility.snapshot === 'function') {
+            const collectionAx = await page.accessibility.snapshot({ root: collectionHandle, interestingOnly: false });
+            const axName = (collectionAx?.name || '').replace(/\s+/g, ' ').trim();
+            assert(
+                axName.includes(collectionCardState.titleText) && axName.includes(collectionCardState.countText),
+                `Label in Name FAILED: collection accessible name "${axName}" does not match visible "${collectionCardState.titleText}" + "${collectionCardState.countText}"`
+            );
+            assert(
+                !axName.includes(`${collectionCardState.titleText},`),
+                `Label in Name FAILED: collection accessible name "${axName}" contains unexpected inserted comma`
+            );
+        }
+
+        // 3. Episode watch toggle button (button.episode-watch-btn) in unwatched & watched states
+        await page.evaluate(() => {
+            localStorage.removeItem('tvEpisodeProgress');
+            openDetails(301, 'tv');
+        });
+        await page.waitForFunction(() => document.querySelector('#tv-guide-container button.episode-watch-btn') !== null, { timeout: 5000 });
+
+        const unwatchedBtnState = await page.$eval('#tv-guide-container button.episode-watch-btn', btn => ({
+            visibleText: btn.textContent.trim(),
+            ariaLabel: btn.getAttribute('aria-label') || '',
+            ariaPressed: btn.getAttribute('aria-pressed')
+        }));
+        assert(unwatchedBtnState.visibleText === 'İzledim', `Label in Name FAILED: unwatched episode text is "${unwatchedBtnState.visibleText}"`);
+        assert(unwatchedBtnState.ariaPressed === 'false', `Label in Name FAILED: unwatched episode aria-pressed is "${unwatchedBtnState.ariaPressed}"`);
+        assert(
+            unwatchedBtnState.ariaLabel === 'İzledim: 1. Sezon 1. Bölüm',
+            `Label in Name FAILED: unwatched episode aria-label is "${unwatchedBtnState.ariaLabel}"`
+        );
+        assert(
+            unwatchedBtnState.ariaLabel.startsWith(unwatchedBtnState.visibleText),
+            `Label in Name FAILED: unwatched episode aria-label does not start with "${unwatchedBtnState.visibleText}"`
+        );
+
+        await page.click('#tv-guide-container button.episode-watch-btn');
+        const watchedBtnState = await page.$eval('#tv-guide-container button.episode-watch-btn', btn => ({
+            visibleText: btn.textContent.trim(),
+            ariaLabel: btn.getAttribute('aria-label') || '',
+            ariaPressed: btn.getAttribute('aria-pressed')
+        }));
+        assert(watchedBtnState.visibleText === 'İzlendi', `Label in Name FAILED: watched episode text is "${watchedBtnState.visibleText}"`);
+        assert(watchedBtnState.ariaPressed === 'true', `Label in Name FAILED: watched episode aria-pressed is "${watchedBtnState.ariaPressed}"`);
+        assert(
+            watchedBtnState.ariaLabel === 'İzlendi: 1. Sezon 1. Bölüm',
+            `Label in Name FAILED: watched episode aria-label is "${watchedBtnState.ariaLabel}"`
+        );
+        assert(
+            watchedBtnState.ariaLabel.startsWith(watchedBtnState.visibleText),
+            `Label in Name FAILED: watched episode aria-label does not start with "${watchedBtnState.visibleText}"`
+        );
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+        console.log('[PASS] Label in Name (WCAG 2.5.3): Trailer buttons, collection cards, and episode watch toggles expose matching accessible names');
 
         // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS

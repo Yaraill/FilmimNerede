@@ -882,7 +882,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
                             type="button"
                             class="action-btn btn-trailer"
                             onclick="openTrailer(${itemId}, '${normalizedMediaType}')"
-                            aria-label="${escapeHtml(title)} fragmanını izle"
+                            aria-label="${escapeAttr(buildContextualAriaLabel('Fragman', title))}"
                         >
                             <i class="fas fa-play" aria-hidden="true"></i>
                             Fragman
@@ -1382,6 +1382,17 @@ function announceA11y(message) {
 }
 window.announceA11y = announceA11y;
 window.announceToScreenReader = announceA11y;
+
+function buildContextualAriaLabel(visibleLabel, context) {
+    const label = String(visibleLabel ?? '').trim();
+    const detail = String(context ?? '').trim();
+    if (!label) return detail;
+    if (!detail) return label;
+    return `${label}: ${detail}`;
+}
+if (typeof window !== 'undefined') {
+    window.buildContextualAriaLabel = buildContextualAriaLabel;
+}
 
 // =========================================
 // MODAL MANAGER & LIFECYCLE (SPRINT 4)
