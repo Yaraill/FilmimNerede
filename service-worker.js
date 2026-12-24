@@ -1,8 +1,8 @@
-const CACHE_NAME = 'filmimnerede-v141';
+const CACHE_NAME = 'filmimnerede-v142';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
-  '/style.css?v=82',
+  '/style.css?v=83',
   '/imax.html',
   '/js/runtime/config.js?v=2',
   '/js/runtime/security.js?v=7',
