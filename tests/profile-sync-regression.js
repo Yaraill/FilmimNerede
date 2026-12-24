@@ -183,6 +183,52 @@ test('create and redeem rate limits are independent and recover after their wind
     assertUncached(await post({ action: 'redeem', code: 'K7M4PX' }), 404);
 });
 
+test('pre-parse rate limit throttles repeated invalid-action, malformed-JSON, and base64 invalid POSTs per IP', async () => {
+    let now = 5000;
+    profileSync._resetRateLimit({ now: () => now });
+    const headers = { 'x-nf-client-connection-ip': '203.0.113.11' };
+    const invalidPayloads = [
+        { body: JSON.stringify({ action: 'invalid', pad: 'marker-12345' }) },
+        { body: '{not-valid-json' },
+        { body: Buffer.from(JSON.stringify({ action: 'invalid' })).toString('base64'), isBase64Encoded: true }
+    ];
+
+    for (let index = 0; index < 30; index += 1) {
+        const requestPayload = invalidPayloads[index % invalidPayloads.length];
+        assertUncached(await profileSync.handler({
+            httpMethod: 'POST',
+            headers,
+            ...requestPayload
+        }), 400);
+    }
+
+    for (const requestPayload of [
+        ...invalidPayloads,
+        { body: 'x'.repeat(1_500_001) }
+    ]) {
+        const throttled = await profileSync.handler({
+            httpMethod: 'POST',
+            headers,
+            ...requestPayload
+        });
+        assertUncached(throttled, 429);
+        assert.ok(Number(throttled.headers['Retry-After']) > 0);
+    }
+
+    assertUncached(await profileSync.handler({
+        httpMethod: 'POST',
+        headers: { 'x-nf-client-connection-ip': '203.0.113.12' },
+        body: JSON.stringify({ action: 'invalid' })
+    }), 400);
+
+    now += 60_000;
+    assertUncached(await profileSync.handler({
+        httpMethod: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'invalid' })
+    }), 400);
+});
+
 test('non-string client headers are safely ignored', async () => {
     const response = await profileSync.handler({
         httpMethod: 'POST',

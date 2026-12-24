@@ -257,8 +257,22 @@ async function runExistingHandlerChecks() {
         );
     }
 
-    const validImage = tmdbFunction.validateTmdbTargetAndPath('image', '/t/p/w500/abc_123.jpg');
-    assert(validImage.valid && validImage.host === 'image.tmdb.org', 'Geçerli /t/p/w500 görsel yolu onaylanmalı');
+    for (const allowedImagePath of [
+        '/t/p/w500/abc_123.jpg',
+        '/t/p/w500/abc_123.jpeg',
+        '/t/p/w500/ABC_123.JPG',
+        '/t/p/original/poster.png',
+        '/t/p/original/POSTER.PNG',
+        '/t/p/w780/backdrop.webp',
+        '/t/p/w300/anim.gif',
+        '/t/p/w185/still.avif'
+    ]) {
+        const validImage = tmdbFunction.validateTmdbTargetAndPath('image', allowedImagePath);
+        assert(
+            validImage.valid && validImage.host === 'image.tmdb.org',
+            `Geçerli raster görsel yolu onaylanmalıydı: ${allowedImagePath}`
+        );
+    }
 
     const invalidCases = [
         ['other', '/3/movie/1'],
@@ -277,7 +291,14 @@ async function runExistingHandlerChecks() {
         ['api', '/3/find/nm0000093?external_source=imdb_id'],
         ['api', '/3/find/tt123?external_source=imdb_id'],
         ['image', '/t/p/w999/a.jpg'],
-        ['image', '/t/p/w500/bad path.jpg']
+        ['image', '/t/p/w500/bad path.jpg'],
+        ['image', '/t/p/original/logo-marker.svg'],
+        ['image', '/t/p/original/logo-marker.SVG'],
+        ['image', '/t/p/w500/poster.jpg.svg'],
+        ['image', '/t/p/w500/favicon.ico'],
+        ['image', '/t/p/w500/page.html'],
+        ['image', '/t/p/w500/noextension'],
+        ['image', '/t/p/w500/.jpg']
     ];
     for (const [target, rawPath] of invalidCases) {
         const res = tmdbFunction.validateTmdbTargetAndPath(target, rawPath);
@@ -421,23 +442,72 @@ async function runExistingHandlerChecks() {
     );
     assert(imgRes.statusCode === 200 && imgRes.isBase64Encoded === true, 'Görsel yanıtı base64 kodlu 200 dönmeli');
     assert(imgRes.headers['Content-Type'] === 'image/png', 'Görsel Content-Type korunmalı');
+    assert(imgRes.headers['Cache-Control'] === 'public, max-age=86400, s-maxage=604800', 'Görsel Cache-Control korunmalı');
+    assert(imgRes.headers['X-Content-Type-Options'] === 'nosniff', 'Görsel yanıtında X-Content-Type-Options: nosniff bulunmalı');
+    assert(
+        imgRes.headers['Content-Security-Policy'] === "default-src 'none'; sandbox",
+        'Görsel yanıtında sandbox Content-Security-Policy bulunmalı'
+    );
     assert(Buffer.from(imgRes.body, 'base64').equals(VALID_1X1_PNG), 'Görsel baytları birebir korunmalı');
 
-    const badMimeImgRes = await tmdbFunction.handler(
+    const jpgMimeRes = await tmdbFunction.handler(
         {
             httpMethod: 'GET',
-            queryStringParameters: { target: 'image', path: '/t/p/w500/poster.png' }
+            queryStringParameters: { target: 'image', path: '/t/p/w500/POSTER.JPG' }
         },
         {
             lookupImpl: async () => [{ address: '79.127.134.129', family: 4 }],
             fetchImpl: async () => ({
                 status: 200,
-                headers: { get: () => 'text/html' },
-                arrayBuffer: async () => Buffer.from('<html>not image</html>')
+                headers: { get: () => 'image/jpg' },
+                arrayBuffer: async () => VALID_1X1_PNG
             })
         }
     );
-    assert(badMimeImgRes.statusCode === 502, `image/* olmayan MIME 502 dönmeli, gelen: ${badMimeImgRes.statusCode}`);
+    assert(jpgMimeRes.statusCode === 200 && jpgMimeRes.isBase64Encoded === true, 'image/jpg yanıtı 200 dönmeli');
+    assert(jpgMimeRes.headers['Content-Type'] === 'image/jpeg', 'image/jpg Content-Type image/jpeg olarak normalize edilmeli');
+    assert(jpgMimeRes.headers['X-Content-Type-Options'] === 'nosniff', 'Normalize edilen JPEG yanıtında nosniff bulunmalı');
+    assert(
+        jpgMimeRes.headers['Content-Security-Policy'] === "default-src 'none'; sandbox",
+        'Normalize edilen JPEG yanıtında sandbox CSP bulunmalı'
+    );
+
+    const svgPathRes = await tmdbFunction.handler(
+        {
+            httpMethod: 'GET',
+            queryStringParameters: { target: 'image', path: '/t/p/original/logo-marker.svg' }
+        },
+        {
+            lookupImpl: async () => { throw new Error('SVG yolu upstream çağrısı yapmamalı'); },
+            fetchImpl: async () => { throw new Error('SVG yolu upstream fetch yapmamalı'); }
+        }
+    );
+    assert(svgPathRes.statusCode === 400, `SVG görsel yolu 400 dönmeli, gelen: ${svgPathRes.statusCode}`);
+
+    for (const disallowedMime of ['text/html', 'image/svg+xml; charset=utf-8', 'image/x-icon']) {
+        const badMimeImgRes = await tmdbFunction.handler(
+            {
+                httpMethod: 'GET',
+                queryStringParameters: { target: 'image', path: '/t/p/w500/poster.png' }
+            },
+            {
+                lookupImpl: async () => [{ address: '79.127.134.129', family: 4 }],
+                fetchImpl: async () => ({
+                    status: 200,
+                    headers: { get: () => disallowedMime },
+                    arrayBuffer: async () => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><desc>inert-svg-marker</desc></svg>')
+                })
+            }
+        );
+        assert(
+            badMimeImgRes.statusCode === 502,
+            `İzin verilmeyen görsel MIME (${disallowedMime}) 502 dönmeli, gelen: ${badMimeImgRes.statusCode}`
+        );
+        assert(
+            JSON.parse(badMimeImgRes.body).error === 'Geçersiz görsel yanıtı.',
+            `İzin verilmeyen görsel MIME (${disallowedMime}) beklenen hata mesajını dönmeli`
+        );
+    }
 
     // Loopback DNS sinkhole (127.0.0.1) -> DoH + directIpRequest fallback
     tmdbFunction._resetDohCache();

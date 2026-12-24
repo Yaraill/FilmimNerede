@@ -1827,6 +1827,112 @@ async function runAccessibilityTests() {
         console.log('[PASS] Blocker 4: Real movie-card keyboard watchlist toggle keeps localStorage, visual and ARIA state synchronized');
 
         // ==========================================
+        // BLOCKER 5: HIDDEN IMPORT FILE INPUTS & LABELED PROGRESS BAR
+        // ==========================================
+        console.log('\n--- Running Blocker 5: Hidden Import File Inputs & Labeled Progress Bar ---');
+        await page.evaluate(() => switchTab(null, 'profile'));
+        await page.waitForFunction(() => document.getElementById('profile')?.classList.contains('active-tab'));
+
+        const fileInputStates = await page.evaluate(() => {
+            const ids = ['external-import-file', 'profile-import-file'];
+            return ids.map(id => {
+                const el = document.getElementById(id);
+                return {
+                    id,
+                    exists: Boolean(el),
+                    hidden: Boolean(el?.hidden),
+                    display: el ? getComputedStyle(el).display : null,
+                    ariaLabel: el?.getAttribute('aria-label')?.trim() || ''
+                };
+            });
+        });
+
+        fileInputStates.forEach(state => {
+            assert(state.exists, `Blocker 5 FAILED: #${state.id} is missing`);
+            assert(state.hidden && state.display === 'none', `Blocker 5 FAILED: #${state.id} must be hidden from layout/tab order (hidden=${state.hidden}, display=${state.display})`);
+            assert(state.ariaLabel.length > 0, `Blocker 5 FAILED: #${state.id} must carry a non-empty aria-label`);
+        });
+
+        await page.focus('#profile .profile-data-help summary');
+        const visitedIds = [];
+        for (let i = 0; i < 8; i++) {
+            await page.keyboard.press('Tab');
+            const activeId = await page.evaluate(() => document.activeElement?.id || '');
+            visitedIds.push(activeId);
+        }
+        assert(!visitedIds.includes('external-import-file'), `Blocker 5 FAILED: #external-import-file appeared in keyboard tab order: ${visitedIds.join(', ')}`);
+        assert(!visitedIds.includes('profile-import-file'), `Blocker 5 FAILED: #profile-import-file appeared in keyboard tab order: ${visitedIds.join(', ')}`);
+        assert(visitedIds.includes('external-import-btn'), `Blocker 5 FAILED: #external-import-btn was not reachable by Tab: ${visitedIds.join(', ')}`);
+        assert(visitedIds.includes('profile-import-btn'), `Blocker 5 FAILED: #profile-import-btn was not reachable by Tab: ${visitedIds.join(', ')}`);
+
+        const buttonWiring = await page.evaluate(() => {
+            const extInput = document.getElementById('external-import-file');
+            const profInput = document.getElementById('profile-import-file');
+            const extBtn = document.getElementById('external-import-btn');
+            const profBtn = document.getElementById('profile-import-btn');
+
+            let extClicked = false;
+            let profClicked = false;
+
+            const onExtClick = event => {
+                extClicked = true;
+                event.preventDefault();
+            };
+            const onProfClick = event => {
+                profClicked = true;
+                event.preventDefault();
+            };
+
+            extInput.addEventListener('click', onExtClick);
+            profInput.addEventListener('click', onProfClick);
+            try {
+                extBtn.click();
+                profBtn.click();
+            } finally {
+                extInput.removeEventListener('click', onExtClick);
+                profInput.removeEventListener('click', onProfClick);
+            }
+            return { extClicked, profClicked };
+        });
+        assert(buttonWiring.extClicked, 'Blocker 5 FAILED: Clicking #external-import-btn did not trigger #external-import-file.click()');
+        assert(buttonWiring.profClicked, 'Blocker 5 FAILED: Clicking #profile-import-btn did not trigger #profile-import-file.click()');
+
+        await page.evaluate(() => {
+            openExternalImportModalForProgress();
+            updateExternalImportProgressUi(3, 10, 0);
+        });
+        await page.waitForFunction(() => document.getElementById('external-import-modal')?.classList.contains('active'));
+
+        const progressBarState = await page.evaluate(() => {
+            const bar = document.getElementById('external-import-progress-bar');
+            const labelledBy = bar?.getAttribute('aria-labelledby');
+            const labelEl = labelledBy ? document.getElementById(labelledBy) : null;
+            return {
+                role: bar?.getAttribute('role'),
+                labelledBy,
+                labelText: labelEl?.textContent?.trim() || '',
+                valueNow: bar?.getAttribute('aria-valuenow')
+            };
+        });
+        assert(progressBarState.role === 'progressbar', `Blocker 5 FAILED: #external-import-progress-bar role is "${progressBarState.role}"`);
+        assert(progressBarState.labelledBy === 'external-import-progress-label', `Blocker 5 FAILED: #external-import-progress-bar aria-labelledby is "${progressBarState.labelledBy}", expected "external-import-progress-label"`);
+        assert(progressBarState.labelText.length > 0, 'Blocker 5 FAILED: #external-import-progress-label text is empty');
+        assert(progressBarState.valueNow === '30', `Blocker 5 FAILED: #external-import-progress-bar aria-valuenow is "${progressBarState.valueNow}", expected "30"`);
+
+        const progressBarHandle = await page.$('#external-import-progress-bar');
+        if (page.accessibility && typeof page.accessibility.snapshot === 'function') {
+            const progressBarAx = await page.accessibility.snapshot({ root: progressBarHandle, interestingOnly: false });
+            assert(
+                Boolean(progressBarAx && progressBarAx.name && progressBarAx.name.trim()),
+                `Blocker 5 FAILED: browser accessibility tree reports an empty progressbar name: ${JSON.stringify(progressBarAx)}`
+            );
+        }
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('external-import-modal')?.classList.contains('active'));
+        console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
+
+        // ==========================================
         // AXE-CORE COLOR-CONTRAST REGRESSION (DARK & LIGHT THEMES)
         // ==========================================
         console.log('\n--- Running Axe-Core Color-Contrast Regression (Dark & Light Themes) ---');
