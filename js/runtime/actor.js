@@ -57,10 +57,18 @@ async function renderActor(
         currentPage = 1;
         
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-        document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
         document.getElementById('platform').classList.add('active-tab');
-        const platformLink = document.querySelector('a[onclick*="platform"]');
-        if (platformLink) platformLink.classList.add('active');
+        const platformLink = document.querySelector('.nav-links a[onclick*="platform"]');
+        if (typeof setActiveNavCurrent === 'function') {
+            setActiveNavCurrent(platformLink);
+        } else {
+            document.querySelectorAll('.nav-links a').forEach(link => {
+                const isCurrent = Boolean(platformLink && link === platformLink);
+                link.classList.toggle('active', isCurrent);
+                if (isCurrent) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
+        }
         
         toggleSelectVisibility('providerFilter', true);
         
@@ -673,6 +681,18 @@ async function renderActor(
     favoriteButton.title =
         favText;
 
+    favoriteButton.setAttribute(
+        'aria-label',
+        favText
+    );
+
+    if (typeof syncPressedState === 'function') {
+        syncPressedState(favoriteButton, isFav);
+    } else {
+        favoriteButton.classList.toggle('active', isFav);
+        favoriteButton.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+    }
+
     favoriteButton.style.cssText =
         'position:relative;' +
         'z-index:10;' +
@@ -695,6 +715,11 @@ async function renderActor(
 
     heartIcon.className =
         'fas fa-heart';
+
+    heartIcon.setAttribute(
+        'aria-hidden',
+        'true'
+    );
 
     heartIcon.style.fontSize =
         '1.2rem';
@@ -1420,15 +1445,26 @@ function toggleActorFavorite(
                 'inactive'
             );
 
+            if (typeof syncPressedState === 'function') {
+                syncPressedState(btnElem, false);
+            } else {
+                btnElem.setAttribute('aria-pressed', 'false');
+            }
+
             btnElem.title =
                 'Favorilere Ekle';
+
+            btnElem.setAttribute(
+                'aria-label',
+                'Favorilere Ekle'
+            );
 
             if (
                 btnElem.id ===
                 'modal-actor-fav-btn'
             ) {
                 btnElem.innerHTML =
-                    '<i class="fas fa-heart" style="font-size:1.2rem;"></i>';
+                    '<i class="fas fa-heart" aria-hidden="true" style="font-size:1.2rem;"></i>';
             }
         }
     } else {
@@ -1446,19 +1482,27 @@ function toggleActorFavorite(
                 'inactive'
             );
 
-            btnElem.classList.add(
-                'active'
-            );
+            if (typeof syncPressedState === 'function') {
+                syncPressedState(btnElem, true);
+            } else {
+                btnElem.classList.add('active');
+                btnElem.setAttribute('aria-pressed', 'true');
+            }
 
             btnElem.title =
                 'Favorilerden Çıkar';
+
+            btnElem.setAttribute(
+                'aria-label',
+                'Favorilerden Çıkar'
+            );
 
             if (
                 btnElem.id ===
                 'modal-actor-fav-btn'
             ) {
                 btnElem.innerHTML =
-                    '<i class="fas fa-heart" style="font-size:1.2rem;"></i>';
+                    '<i class="fas fa-heart" aria-hidden="true" style="font-size:1.2rem;"></i>';
             }
         }
     }
@@ -1467,6 +1511,14 @@ function toggleActorFavorite(
         'favoriteActors',
         JSON.stringify(favs)
     );
+
+    if (typeof announceA11y === 'function') {
+        announceA11y(
+            isAlreadyFavorite
+                ? `${safeActorName} favori oyunculardan çıkarıldı.`
+                : `${safeActorName} favori oyunculara eklendi.`
+        );
+    }
 
     const profile =
         document.getElementById(
@@ -2055,6 +2107,9 @@ async function findCommonMovies() {
                     null,
                     'no-provider'
                 );
+                if (typeof announceA11y === 'function') {
+                    announceA11y(`${actor1} bulunamadı.`);
+                }
                 return;
             }
 
@@ -2082,6 +2137,9 @@ async function findCommonMovies() {
                     null,
                     'no-provider'
                 );
+                if (typeof announceA11y === 'function') {
+                    announceA11y(`${actor2} bulunamadı.`);
+                }
                 return;
             }
 
@@ -2103,6 +2161,9 @@ async function findCommonMovies() {
                 null,
                 'no-provider'
             );
+            if (typeof announceA11y === 'function') {
+                announceA11y('Geçersiz oyuncu bilgisi.');
+            }
             return;
         }
 
@@ -2144,6 +2205,13 @@ async function findCommonMovies() {
             }
         });
         makeScrollable(grid);
+        if (typeof announceA11y === 'function') {
+            announceA11y(
+                commonResults.length === 0
+                    ? 'Ortak yapım bulunamadı.'
+                    : `${commonResults.length} ortak yapım bulundu.`
+            );
+        }
 
     } catch (e) {
         renderSafeError(
@@ -2152,5 +2220,8 @@ async function findCommonMovies() {
             e,
             'no-provider'
         );
+        if (typeof announceA11y === 'function') {
+            announceA11y('Ortak filmler aranırken bir sorun oluştu. Lütfen tekrar deneyin.');
+        }
     }
 }

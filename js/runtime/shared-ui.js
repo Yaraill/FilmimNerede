@@ -1370,13 +1370,37 @@ function prefersReducedMotion() {
 }
 window.prefersReducedMotion = prefersReducedMotion;
 
+function setActiveNavCurrent(activeLink) {
+    document.querySelectorAll('.nav-links a').forEach(link => {
+        const isCurrent = Boolean(activeLink && link === activeLink);
+        link.classList.toggle('active', isCurrent);
+        if (isCurrent) {
+            link.setAttribute('aria-current', 'page');
+        } else {
+            link.removeAttribute('aria-current');
+        }
+    });
+}
+window.setActiveNavCurrent = setActiveNavCurrent;
+
+function syncPressedState(button, isPressed) {
+    if (!button) return;
+    const pressed = Boolean(isPressed);
+    button.classList.toggle('active', pressed);
+    button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+}
+window.syncPressedState = syncPressedState;
+
 let announceA11yTimer = null;
 function announceA11y(message) {
     const liveRegion = document.getElementById('a11y-live-region');
-    if (liveRegion && message) {
+    const text = message == null ? '' : String(message).trim();
+    if (liveRegion && text) {
         if (announceA11yTimer) clearTimeout(announceA11yTimer);
+        liveRegion.textContent = '';
         announceA11yTimer = setTimeout(() => {
-            liveRegion.textContent = String(message);
+            announceA11yTimer = null;
+            liveRegion.textContent = text;
         }, 100);
     }
 }

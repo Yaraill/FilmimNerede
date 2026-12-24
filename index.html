@@ -111,7 +111,7 @@
             <span class="bar"></span>
         </button>
         <ul class="nav-links" id="nav-links">
-            <li><a href="/" class="active" onclick="switchTab(event, 'now-playing')">Şu An Vizyonda</a></li>
+            <li><a href="/" class="active" aria-current="page" onclick="switchTab(event, 'now-playing')">Şu An Vizyonda</a></li>
             <li><a href="/vizyon" onclick="switchTab(event, 'vizyon')">Yakında Vizyonda</a></li>
             <li><a href="/nerede-izlerim" onclick="switchTab(event, 'platform')">Nerede İzlerim?</a></li>
             <li><a href="/profilim" onclick="switchTab(event, 'profile')">Profilim</a></li>
@@ -386,35 +386,35 @@
                 <div class="platform-filters glass">
                     <div id="platform-selection-area">
                         <h3 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Veya Doğrudan Platform Seçin</h3>
-                        <div class="provider-logos-filter">
-                            <button type="button" class="provider-filter-btn" id="btn-prov-8" onclick="handlePlatformButtonClick(8)" title="Netflix" aria-label="Netflix">
+                        <div class="provider-logos-filter" role="group" aria-label="Platform filtresi">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-8" onclick="handlePlatformButtonClick(8)" title="Netflix" aria-label="Netflix" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg" alt="Netflix" width="60" height="60">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-119" onclick="handlePlatformButtonClick(119)" title="Amazon Prime" aria-label="Amazon Prime">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-119" onclick="handlePlatformButtonClick(119)" title="Amazon Prime" aria-label="Amazon Prime" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/pvske1MyAoymrs5bguRfVqYiM9a.jpg" alt="Amazon Prime" width="60" height="60">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-337" onclick="handlePlatformButtonClick(337)" title="Disney+" aria-label="Disney+">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-337" onclick="handlePlatformButtonClick(337)" title="Disney+" aria-label="Disney+" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/97yvRBw1GzX7fXprcF80er19ot.jpg" alt="Disney+" width="60" height="60">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1899" onclick="handlePlatformButtonClick(1899)" title="HBO Max" aria-label="HBO Max">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1899" onclick="handlePlatformButtonClick(1899)" title="HBO Max" aria-label="HBO Max" aria-pressed="false">
                                 <img src="https://upload.wikimedia.org/wikipedia/commons/1/17/HBO_Max_Logo.svg" style="background:#000; object-fit:contain; padding:5px;" alt="HBO Max" width="60" height="60">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-11" onclick="handlePlatformButtonClick(11)" title="MUBI" aria-label="MUBI">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-11" onclick="handlePlatformButtonClick(11)" title="MUBI" aria-label="MUBI" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/k7iSlvgWzZuO4zU5PcBjhABMuia.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1826" onclick="handlePlatformButtonClick(1826)" title="TOD TV" aria-label="TOD TV">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1826" onclick="handlePlatformButtonClick(1826)" title="TOD TV" aria-label="TOD TV" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/d67wyFHwK84A0vC7PslzaMqYGif.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1904" onclick="handlePlatformButtonClick(1904)" title="TV+" aria-label="TV+">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1904" onclick="handlePlatformButtonClick(1904)" title="TV+" aria-label="TV+" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/ck9ropbn6okqSdtgxGkkvMMgtSe.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-2235" onclick="handlePlatformButtonClick(2235)" title="tabii" aria-label="tabii">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-2235" onclick="handlePlatformButtonClick(2235)" title="tabii" aria-label="tabii" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/8OIs6ZVYbS3auTiW6cWsXE5LTX.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1791" onclick="handlePlatformButtonClick(1791)" title="Exxen" aria-label="Exxen">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1791" onclick="handlePlatformButtonClick(1791)" title="Exxen" aria-label="Exxen" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/4CzzpXkWljs4o3IugWKtS9fWeu.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-342" onclick="handlePlatformButtonClick(342)" title="puhutv" aria-label="puhutv">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-342" onclick="handlePlatformButtonClick(342)" title="puhutv" aria-label="puhutv" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/x6YrA73boPbd9XugZFRSzr0ZZ9o.png" alt="" width="60" height="60" loading="lazy">
                             </button>
                         </div>
@@ -1240,23 +1240,23 @@
                         <input type="hidden" id="genreFilter" value="">
 
                         <!-- Premium Media Type Segmented Control -->
-                        <div class="premium-segmented-control">
-                            <button type="button" class="segment-btn active" onclick="setMediaType('all', this)">Tümü</button>
-                            <button type="button" class="segment-btn" onclick="setMediaType('movie', this)">Filmler</button>
-                            <button type="button" class="segment-btn" onclick="setMediaType('tv', this)">Diziler</button>
+                        <div class="premium-segmented-control" role="group" aria-label="İçerik türü filtresi">
+                            <button type="button" class="segment-btn active" aria-pressed="true" onclick="setMediaType('all', this)">Tümü</button>
+                            <button type="button" class="segment-btn" aria-pressed="false" onclick="setMediaType('movie', this)">Filmler</button>
+                            <button type="button" class="segment-btn" aria-pressed="false" onclick="setMediaType('tv', this)">Diziler</button>
                         </div>
                         
                         <!-- Premium Genre Pills (Scrollable horizontally) -->
-                        <div class="premium-genre-pills">
-                            <button type="button" class="genre-pill-btn active" onclick="setGenre('', this)">Hepsi</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('28|12|10759', this)">Aksiyon</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('16', this)">Animasyon</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('35', this)">Komedi</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('18', this)">Dram</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('27', this)">Korku</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('878|10765', this)">Bilim Kurgu</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('53|80', this)">Gerilim</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('10749', this)">Romantik</button>
+                        <div class="premium-genre-pills" role="group" aria-label="Tür filtresi">
+                            <button type="button" class="genre-pill-btn active" aria-pressed="true" onclick="setGenre('', this)">Hepsi</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('28|12|10759', this)">Aksiyon</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('16', this)">Animasyon</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('35', this)">Komedi</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('18', this)">Dram</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('27', this)">Korku</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('878|10765', this)">Bilim Kurgu</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('53|80', this)">Gerilim</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" onclick="setGenre('10749', this)">Romantik</button>
                         </div>
 
                         <!-- Premium Secondary Filters (Year, Rating, Sort) -->
