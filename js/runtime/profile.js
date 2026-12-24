@@ -529,15 +529,8 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
     }
 
     if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
-        loadProfile();
-    }
-
-    if (typeof loadSmartRecommendations === 'function') {
-        const homeTab = document.getElementById('now-playing');
-        const profileRecs = document.getElementById('profile-smart-recs');
-        if ((homeTab && homeTab.classList.contains('active-tab')) || (profileRecs && profileRecs.classList.contains('active-tab'))) {
-            loadSmartRecommendations();
-        }
+        refreshProfileWatchStats(lastProfileRouteContext);
+        renderProfileCollectionSection('watchlist', lastProfileRouteContext);
     }
 }
 
@@ -604,15 +597,23 @@ function saveRating(id, rating, mediaType = null) {
         }
     }
 
-    if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
-        loadProfile();
+    const profileTab = document.getElementById('profile');
+    const isProfileActive = Boolean(profileTab && profileTab.classList.contains('active-tab'));
+    if (isProfileActive) {
+        refreshProfileWatchStats(lastProfileRouteContext);
+        renderProfileCollectionSection('rated', lastProfileRouteContext);
     }
 
     if (typeof loadSmartRecommendations === 'function') {
         const homeTab = document.getElementById('now-playing');
         const profileRecs = document.getElementById('profile-smart-recs');
-        if ((homeTab && homeTab.classList.contains('active-tab')) || (profileRecs && profileRecs.classList.contains('active-tab'))) {
-            loadSmartRecommendations();
+        const isHomeActive = Boolean(homeTab && homeTab.classList.contains('active-tab'));
+        const isProfileRecsActive = Boolean((!profileTab || isProfileActive) && profileRecs && profileRecs.classList.contains('active-tab'));
+        if (isHomeActive || isProfileRecsActive) {
+            loadSmartRecommendations(
+                isProfileRecsActive ? lastProfileRouteContext : null,
+                isProfileRecsActive && isProfileActive ? 'profile' : null
+            );
         }
     }
 
@@ -681,15 +682,23 @@ function removeRating(id, mediaType = null) {
         try { localStorage.setItem('ratedMovies', JSON.stringify(ratedMovies)); } catch (e) {}
     }
 
-    if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
-        loadProfile();
+    const profileTab = document.getElementById('profile');
+    const isProfileActive = Boolean(profileTab && profileTab.classList.contains('active-tab'));
+    if (isProfileActive) {
+        refreshProfileWatchStats(lastProfileRouteContext);
+        renderProfileCollectionSection('rated', lastProfileRouteContext);
     }
 
     if (typeof loadSmartRecommendations === 'function') {
         const homeTab = document.getElementById('now-playing');
         const profileRecs = document.getElementById('profile-smart-recs');
-        if ((homeTab && homeTab.classList.contains('active-tab')) || (profileRecs && profileRecs.classList.contains('active-tab'))) {
-            loadSmartRecommendations();
+        const isHomeActive = Boolean(homeTab && homeTab.classList.contains('active-tab'));
+        const isProfileRecsActive = Boolean((!profileTab || isProfileActive) && profileRecs && profileRecs.classList.contains('active-tab'));
+        if (isHomeActive || isProfileRecsActive) {
+            loadSmartRecommendations(
+                isProfileRecsActive ? lastProfileRouteContext : null,
+                isProfileRecsActive && isProfileActive ? 'profile' : null
+            );
         }
     }
 
@@ -1223,6 +1232,12 @@ function writeProfileBackupData(data) {
         keysToWrite.forEach(key => {
             localStorage.setItem(key, JSON.stringify(data[key]));
         });
+        if (
+            typeof clearSmartRecommendationsCache === 'function' &&
+            (Object.hasOwn(data, 'ratedMovies') || Object.hasOwn(data, 'movieRatings'))
+        ) {
+            clearSmartRecommendationsCache();
+        }
     } catch (error) {
         keysToWrite.forEach(key => {
             try {
@@ -2537,22 +2552,11 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
     document.addEventListener('DOMContentLoaded', bindProfileListControls);
 }
 
-function loadProfile(routeContext = null, { refreshCollectionSections = true, persistTrackedTvRuntime = true } = {}) {
+function renderFavoriteActorsSection() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-    if (routeContext) {
-        lastProfileRouteContext = routeContext;
-    } else if (!lastProfileRouteContext ||
-        lastProfileRouteContext.signal?.aborted ||
-        (typeof isRouteContextCurrent === 'function' &&
-            !isRouteContextCurrent(lastProfileRouteContext, 'profile'))) {
-        lastProfileRouteContext = null;
-    }
-    if (refreshCollectionSections) {
-        renderTvTrackerSection();
-        renderSavedSharedListsSection();
-    }
-    refreshProfileWatchStats(routeContext, persistTrackedTvRuntime);
     const actorsGrid = document.getElementById('favorite-actors-grid');
+    if (!actorsGrid) return;
+
     let favoriteActors = [];
 
     try {
@@ -2562,14 +2566,6 @@ function loadProfile(routeContext = null, { refreshCollectionSections = true, pe
         console.warn('Favorite actors okunamadı:', error);
     }
 
-    // Render Recently Viewed
-    renderRecentlyViewed(routeContext);
-
-    // Render Watchlist & Rated with search/filter/sort/28-item pagination & lazy visible providers
-    renderProfileCollectionSection('watchlist', routeContext);
-    renderProfileCollectionSection('rated', routeContext);
-    
-    // Render Actors
     const validFavoriteActors =
         favoriteActors.filter(
             actor =>
@@ -2752,8 +2748,40 @@ function loadProfile(routeContext = null, { refreshCollectionSections = true, pe
             }
         );
     }
-    
-    if (typeof loadSmartRecommendations === 'function') {
+}
+
+function loadProfile(routeContext = null, { refreshCollectionSections = true, persistTrackedTvRuntime = true } = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    if (routeContext) {
+        lastProfileRouteContext = routeContext;
+    } else if (!lastProfileRouteContext ||
+        lastProfileRouteContext.signal?.aborted ||
+        (typeof isRouteContextCurrent === 'function' &&
+            !isRouteContextCurrent(lastProfileRouteContext, 'profile'))) {
+        lastProfileRouteContext = null;
+    }
+    if (refreshCollectionSections) {
+        renderTvTrackerSection();
+        renderSavedSharedListsSection();
+    }
+    refreshProfileWatchStats(routeContext, persistTrackedTvRuntime);
+
+    // Render Recently Viewed
+    renderRecentlyViewed(routeContext);
+
+    // Render Watchlist & Rated with search/filter/sort/28-item pagination & lazy visible providers
+    renderProfileCollectionSection('watchlist', routeContext);
+    renderProfileCollectionSection('rated', routeContext);
+
+    // Render Actors
+    renderFavoriteActorsSection();
+
+    const profileRecs = document.getElementById('profile-smart-recs');
+    if (
+        typeof loadSmartRecommendations === 'function' &&
+        profileRecs &&
+        profileRecs.classList.contains('active-tab')
+    ) {
         loadSmartRecommendations(routeContext, 'profile');
     }
 }
