@@ -21,6 +21,8 @@ const {
 
 const {
     encodeRatingsBinary,
+    loadIndexBufferAsync,
+    lookupImdbRatingAsync,
     lookupImdbRatingInBuffer,
     parseRatingsTsvToBinaryBuffer,
     validateIndexBuffer
@@ -445,6 +447,113 @@ async function testIndexUpdater() {
         for (const file of [tmpPath, outputPath, brokenPath, brokenPath + '.missing', brokenPath + '.missing.tmp']) {
             fs.rmSync(file, { force: true });
         }
+        fs.rmdirSync(directory);
+    }
+}
+
+async function testAsyncIndexCache() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'filmimnerede-async-cache-'));
+    const indexPath = path.join(directory, 'imdb-ratings.bin.gz');
+    const indexV1 = zlib.gzipSync(parseRatingsTsvToBinaryBuffer(
+        'tconst\taverageRating\tnumVotes\ntt1234567\t8.4\t200\n'
+    ));
+    const indexV2 = zlib.gzipSync(parseRatingsTsvToBinaryBuffer(
+        'tconst\taverageRating\tnumVotes\ntt1234567\t9.1\t200\n'
+    ));
+    fs.writeFileSync(indexPath, indexV1);
+
+    const originalStatSync = fs.statSync;
+    const originalReadFile = fs.promises.readFile;
+    let statSyncCalls = 0;
+    let readFileCalls = 0;
+    let releaseReadGate = null;
+
+    fs.statSync = (...args) => {
+        if (args[0] === indexPath) {
+            statSyncCalls += 1;
+        }
+        return originalStatSync(...args);
+    };
+    fs.promises.readFile = async (...args) => {
+        if (args[0] === indexPath) {
+            readFileCalls += 1;
+            if (releaseReadGate) {
+                const gate = releaseReadGate;
+                releaseReadGate = null;
+                await gate;
+            }
+        }
+        return originalReadFile(...args);
+    };
+
+    try {
+        _resetIndexCache();
+        _resetRateLimit();
+        _setIndexPathForTests(indexPath);
+        delete process.env.OMDB_API_KEY;
+
+        // 1) Concurrent cold loads deduplicate to a single readFile and zero statSync calls
+        let openGate;
+        releaseReadGate = new Promise(resolve => {
+            openGate = resolve;
+        });
+        const concurrentPromises = Promise.all([
+            loadIndexBufferAsync(),
+            loadIndexBufferAsync(),
+            lookupImdbRatingAsync('tt1234567'),
+            requestRating('tt1234567')
+        ]);
+        openGate();
+        const [buf1, buf2, rating, handlerResponse] = await concurrentPromises;
+        assert(Buffer.isBuffer(buf1) && buf1 === buf2, 'Concurrent cold loads should resolve to the same cached Buffer');
+        assert(rating === '8.4', 'Concurrent async lookup should return expected rating');
+        assert(handlerResponse.statusCode === 200 && parseBody(handlerResponse).imdbRating === '8.4',
+            'OMDb handler should return rating from async index');
+        assert(readFileCalls === 1, `Concurrent cold loads should read file once, got ${readFileCalls}`);
+        assert(statSyncCalls === 0, `Async index loader should not call fs.statSync, got ${statSyncCalls}`);
+
+        // 2) Warm lookups perform zero statSync and zero additional readFile calls
+        for (let i = 0; i < 10; i += 1) {
+            const warmRating = await lookupImdbRatingAsync('tt1234567');
+            assert(warmRating === '8.4', 'Warm lookup should return cached rating');
+        }
+        const warmResponse = await requestRating('tt1234567');
+        assert(warmResponse.statusCode === 200 && parseBody(warmResponse).imdbRating === '8.4',
+            'Warm OMDb request should use cached index');
+        assert(readFileCalls === 1, `Warm lookups should not re-read file, got ${readFileCalls}`);
+        assert(statSyncCalls === 0, `Warm lookups should not call fs.statSync, got ${statSyncCalls}`);
+
+        // 3) Explicit { reload: true } refreshes the cached buffer
+        fs.writeFileSync(indexPath, indexV2);
+        assert(await lookupImdbRatingAsync('tt1234567') === '8.4',
+            'Immutable cache should serve cached buffer without statSync until reloaded');
+        const reloaded = await loadIndexBufferAsync({ reload: true });
+        assert(Buffer.isBuffer(reloaded) && reloaded !== buf1, 'Reload should return a fresh Buffer');
+        assert(await lookupImdbRatingAsync('tt1234567') === '9.1', 'Reloaded index should return updated rating');
+        assert(readFileCalls === 2, `Reload should perform one additional readFile, got ${readFileCalls}`);
+        assert(statSyncCalls === 0, `Reload should not call fs.statSync, got ${statSyncCalls}`);
+
+        // 4) Resetting cache during an in-flight load prevents stale cache pollution
+        fs.writeFileSync(indexPath, indexV1);
+        _setIndexPathForTests(indexPath);
+        let releaseStaleRead;
+        releaseReadGate = new Promise(resolve => {
+            releaseStaleRead = resolve;
+        });
+        const stalePromise = loadIndexBufferAsync();
+        // Reset cache while stalePromise is still in flight, then overwrite file with v2
+        _setIndexPathForTests(indexPath);
+        fs.writeFileSync(indexPath, indexV2);
+        releaseStaleRead();
+        await stalePromise;
+        assert(await lookupImdbRatingAsync('tt1234567') === '9.1',
+            'In-flight load invalidated by cache reset must not poison the cache');
+        assert(statSyncCalls === 0, `Reset safety test should not call fs.statSync, got ${statSyncCalls}`);
+    } finally {
+        fs.statSync = originalStatSync;
+        fs.promises.readFile = originalReadFile;
+        _resetIndexCache();
+        fs.rmSync(indexPath, { force: true });
         fs.rmdirSync(directory);
     }
 }
@@ -1139,6 +1248,7 @@ async function runTest() {
 
         await testLocalIndex(testIndexCodec());
         await testIndexUpdater();
+        await testAsyncIndexCache();
 
         console.log(
             `[INFO] browser source files scanned: ${browserScan.files.length}`
