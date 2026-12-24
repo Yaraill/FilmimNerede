@@ -1,5 +1,5 @@
 const {
-    lookupImdbRating,
+    lookupImdbRatingAsync,
     _resetIndexCache,
     _setIndexPathForTests,
     _setIndexBufferForTests
@@ -161,7 +161,7 @@ exports.handler =
             );
         }
 
-        const localRating = lookupImdbRating(imdbId);
+        const localRating = await lookupImdbRatingAsync(imdbId);
         if (localRating) {
             return jsonResponse(
                 200,
