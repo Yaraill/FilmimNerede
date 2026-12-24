@@ -1,7 +1,9 @@
+const { EventEmitter } = require('events');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const { PassThrough } = require('stream');
 const vm = require('vm');
 const zlib = require('zlib');
 const puppeteer = require('puppeteer');
@@ -156,10 +158,12 @@ function createMockTmdbApiPayload(upstreamPath) {
 async function runHandlerUnitTests() {
     tmdbFunction._setIndexBufferForTests(null);
     tmdbFunction._resetRateLimit();
+    tmdbFunction._resetDohCache();
     console.log('1) Running netlify/functions/tmdb.js unit & security tests...');
 
     try {
         await runExistingHandlerChecks();
+        await runDnsCacheParallelDohAndCompressionTests();
         await runImdbEnrichmentUnitTests();
         await runAsyncIndexPreloadUnitTests();
         await runRateLimitUnitTests();
@@ -167,6 +171,7 @@ async function runHandlerUnitTests() {
     } finally {
         tmdbFunction._resetIndexCache();
         tmdbFunction._resetRateLimit();
+        tmdbFunction._resetDohCache();
     }
 }
 
@@ -569,9 +574,443 @@ async function runExistingHandlerChecks() {
         };
     };
     const resolved1 = await tmdbFunction.resolveUpstreamIpViaDoh('api.themoviedb.org', dohMockFetch);
+    assert(dohFetchCount === 2, `İlk soğuk DoH çağrısı 2 sağlayıcıyı paralel sorgulamalı, gelen: ${dohFetchCount}`);
     const resolved2 = await tmdbFunction.resolveUpstreamIpViaDoh('api.themoviedb.org', dohMockFetch);
     assert(resolved1 === '3.160.57.74' && resolved2 === '3.160.57.74', 'DoH genel IP döndürmeli');
-    assert(dohFetchCount === 1, 'İkinci DoH çağrısı bellek içi önbellekten dönmeli');
+    assert(dohFetchCount === 2, 'İkinci DoH çağrısı bellek içi önbellekten dönmeli');
+}
+
+function createMockHttpsRequest(responseConfig) {
+    const state = {
+        capturedOptions: null,
+        reqDestroyed: false,
+        resDestroyed: false
+    };
+
+    const requestImpl = (options, onResponse) => {
+        state.capturedOptions = options;
+        const req = new EventEmitter();
+        req.destroyed = false;
+        req.destroy = err => {
+            if (req.destroyed) return;
+            req.destroyed = true;
+            state.reqDestroyed = true;
+            if (err) {
+                process.nextTick(() => req.emit('error', err));
+            }
+        };
+        req.end = () => {
+            process.nextTick(() => {
+                const res = new PassThrough();
+                res.statusCode = responseConfig.statusCode ?? 200;
+                res.headers = responseConfig.headers ?? {};
+                const origDestroy = res.destroy.bind(res);
+                res.destroy = (...args) => {
+                    state.resDestroyed = true;
+                    return origDestroy(...args);
+                };
+                onResponse(res);
+                if (Array.isArray(responseConfig.chunks)) {
+                    for (const chunk of responseConfig.chunks) {
+                        res.write(chunk);
+                    }
+                    res.end();
+                } else {
+                    res.end(responseConfig.body ?? Buffer.alloc(0));
+                }
+            });
+        };
+        return req;
+    };
+
+    return { requestImpl, state };
+}
+
+async function runDnsCacheParallelDohAndCompressionTests() {
+    // 1) Warm DNS decision cache reuse + concurrent lookup deduplication
+    tmdbFunction._resetDohCache();
+    let warmLookupCalls = 0;
+    const slowValidLookup = async () => {
+        warmLookupCalls += 1;
+        await new Promise(resolve => setTimeout(resolve, 15));
+        return [{ address: '3.160.57.74', family: 4 }];
+    };
+
+    const concurrentDecisions = await Promise.all(
+        Array.from({ length: 5 }, () => tmdbFunction.shouldUseDohFallback('api.themoviedb.org', slowValidLookup))
+    );
+    assert(
+        concurrentDecisions.every(v => v === false),
+        'Genel IP için eşzamanlı shouldUseDohFallback çağrıları false dönmeli'
+    );
+    assert(
+        warmLookupCalls === 1,
+        `Eşzamanlı DNS kararları tek lookup paylaşmalı, gelen: ${warmLookupCalls}`
+    );
+
+    const warmFetchDeps = {
+        lookupImpl: slowValidLookup,
+        fetchImpl: async () => ({
+            status: 200,
+            headers: { get: () => 'application/json' },
+            arrayBuffer: async () => Buffer.from('{"ok":true}')
+        })
+    };
+    for (let i = 0; i < 5; i += 1) {
+        const res = await tmdbFunction.handler(
+            { httpMethod: 'GET', queryStringParameters: { target: 'api', path: '/3/movie/550' } },
+            warmFetchDeps
+        );
+        assert(res.statusCode === 200, 'Önbellekli DNS kararında API 200 dönmeli');
+    }
+    assert(
+        warmLookupCalls === 1,
+        `Sıcak istekler DNS karar önbelleğini yeniden kullanmalı, gelen lookup sayısı: ${warmLookupCalls}`
+    );
+
+    // 2) Stale cached `false` decision invalidation on non-AbortError network failure
+    let networkFailLookupCalls = 0;
+    let networkFailDohCalls = 0;
+    tmdbFunction._resetDohCache();
+    const firstOkRes = await tmdbFunction.handler(
+        { httpMethod: 'GET', queryStringParameters: { target: 'api', path: '/3/movie/550' } },
+        {
+            lookupImpl: async () => {
+                networkFailLookupCalls += 1;
+                return [{ address: '3.160.57.74', family: 4 }];
+            },
+            fetchImpl: async () => ({
+                status: 200,
+                headers: { get: () => 'application/json' },
+                arrayBuffer: async () => Buffer.from('{"step":1}')
+            })
+        }
+    );
+    assert(firstOkRes.statusCode === 200 && networkFailLookupCalls === 1, 'İlk istek DNS kararını önbelleğe almalı');
+
+    const fallbackAfterNetErrRes = await tmdbFunction.handler(
+        { httpMethod: 'GET', queryStringParameters: { target: 'api', path: '/3/movie/550' } },
+        {
+            lookupImpl: async () => {
+                networkFailLookupCalls += 1;
+                return [{ address: '3.160.57.74', family: 4 }];
+            },
+            fetchImpl: async () => {
+                throw new Error('ECONNRESET');
+            },
+            dohResolver: async () => {
+                networkFailDohCalls += 1;
+                return '3.160.57.74';
+            },
+            directIpRequest: async () => ({
+                statusCode: 200,
+                contentType: 'application/json',
+                bodyBuffer: Buffer.from('{"step":2}')
+            })
+        }
+    );
+    assert(fallbackAfterNetErrRes.statusCode === 200, 'Ağ hatasında DoH fallback 200 dönmeli');
+    assert(networkFailDohCalls === 1, 'Ağ hatasında DoH fallback tetiklenmeli');
+    assert(networkFailLookupCalls === 1, 'İkinci istek önce önbellekli false kararını kullanmış olmalı');
+
+    // Stale false kararının temizlendiğini doğrula (sonraki istek lookupImpl'ı tekrar çağırmalı)
+    const afterInvalidationDecision = await tmdbFunction.shouldUseDohFallback('api.themoviedb.org', async () => {
+        networkFailLookupCalls += 1;
+        return [{ address: '127.0.0.1', family: 4 }];
+    });
+    assert(
+        afterInvalidationDecision === true && networkFailLookupCalls === 2,
+        'Ağ hatası sonrası eski false DNS kararı geçersiz kılınmalı ve yeni lookup yapılmalı'
+    );
+
+    // 3) DNS lookup timeout fallback
+    tmdbFunction._resetDohCache();
+    let hangingTimer = null;
+    const timedOutDecision = await tmdbFunction.shouldUseDohFallback(
+        'api.themoviedb.org',
+        () => new Promise(resolve => {
+            hangingTimer = setTimeout(() => resolve([{ address: '3.160.57.74', family: 4 }]), 5000);
+            hangingTimer.unref?.();
+        }),
+        30
+    );
+    if (hangingTimer) clearTimeout(hangingTimer);
+    assert(timedOutDecision === true, 'Zaman aşımına uğrayan sistem DNS sorgusu DoH fallback (true) dönmeli');
+
+    // 3b) Başarısız lookup kararı 10 sn, gerçek DNS yanıtı (sinkhole/genel IP) 5 dk önbellekte kalmalı
+    const originalDateNow = Date.now;
+    let fakeNow = originalDateNow();
+    Date.now = () => fakeNow;
+    try {
+        const publicLookup = async () => [{ address: '3.160.57.74', family: 4 }];
+        for (const [label, failingLookup, timeoutMs] of [
+            ['zaman aşımı', () => new Promise(() => {}), 10],
+            ['hata', async () => { throw new Error('EAI_AGAIN'); }],
+            ['boş dizi', async () => []],
+            ['dizi olmayan yanıt', async () => null]
+        ]) {
+            tmdbFunction._resetDohCache();
+            let failureLookupCalls = 0;
+            const decide = (lookup, lookupTimeoutMs) => tmdbFunction.shouldUseDohFallback('api.themoviedb.org', (...args) => {
+                failureLookupCalls += 1;
+                return lookup(...args);
+            }, lookupTimeoutMs);
+
+            assert(await decide(failingLookup, timeoutMs) === true, `Başarısız lookup (${label}) true dönmeli`);
+            fakeNow += 9_999;
+            assert(
+                await decide(publicLookup) === true && failureLookupCalls === 1,
+                `Başarısız lookup (${label}) kararı 10 sn içinde önbellekten dönmeli`
+            );
+            fakeNow += 2;
+            assert(
+                await decide(publicLookup) === false && failureLookupCalls === 2,
+                `Başarısız lookup (${label}) kararı 10 sn sonra yeni lookup ile yenilenmeli`
+            );
+        }
+
+        for (const [label, address, expected] of [
+            ['sinkhole', '127.0.0.1', true],
+            ['genel IP', '3.160.57.74', false]
+        ]) {
+            tmdbFunction._resetDohCache();
+            let answeredLookupCalls = 0;
+            const answeredLookup = async () => {
+                answeredLookupCalls += 1;
+                return [{ address, family: 4 }];
+            };
+            const decide = () => tmdbFunction.shouldUseDohFallback('api.themoviedb.org', answeredLookup);
+
+            assert(await decide() === expected, `${label} yanıtı ${expected} dönmeli`);
+            for (const elapsedMs of [10_001, 5 * 60 * 1000 - 10_002]) {
+                fakeNow += elapsedMs;
+                assert(
+                    await decide() === expected && answeredLookupCalls === 1,
+                    `${label} kararı 5 dk boyunca önbellekten dönmeli`
+                );
+            }
+            fakeNow += 2;
+            assert(
+                await decide() === expected && answeredLookupCalls === 2,
+                `${label} kararı 5 dk sonra yeni lookup ile yenilenmeli`
+            );
+        }
+    } finally {
+        Date.now = originalDateNow;
+        tmdbFunction._resetDohCache();
+    }
+
+    // 4) Concurrent cold DoH deduplication (5 callers -> 1 parallel race = 2 provider fetches)
+    tmdbFunction._resetDohCache();
+    let concurrentDohFetchCalls = 0;
+    const concurrentDohFetch = async url => {
+        concurrentDohFetchCalls += 1;
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return {
+            ok: true,
+            json: async () => ({
+                Answer: [{ type: 1, TTL: 120, data: url.includes('cloudflare') ? '3.160.57.74' : '3.160.57.75' }]
+            })
+        };
+    };
+    const concurrentIps = await Promise.all(
+        Array.from({ length: 5 }, () => tmdbFunction.resolveUpstreamIpViaDoh('api.themoviedb.org', concurrentDohFetch))
+    );
+    assert(
+        concurrentDohFetchCalls === 2,
+        `5 eşzamanlı soğuk DoH çağrısı tek paralel yarış (2 istek) başlatmalı, gelen: ${concurrentDohFetchCalls}`
+    );
+    assert(
+        concurrentIps.every(ip => ip === concurrentIps[0] && tmdbFunction.isValidPublicIpv4(ip)),
+        'Tüm eşzamanlı DoH çağrıları aynı geçerli genel IPv4 adresini almalı'
+    );
+
+    // 5) Parallel DoH provider failover & aborting losing provider + all-fail without caching
+    tmdbFunction._resetDohCache();
+    let cloudflareAborted = false;
+    const failoverDohFetch = (url, init) => {
+        if (url.includes('cloudflare-dns.com')) {
+            return new Promise((_, reject) => {
+                init.signal.addEventListener('abort', () => {
+                    cloudflareAborted = true;
+                    const abortErr = new Error('Aborted');
+                    abortErr.name = 'AbortError';
+                    reject(abortErr);
+                });
+            });
+        }
+        return new Promise(resolve => {
+            setTimeout(() => {
+                resolve({
+                    ok: true,
+                    json: async () => ({
+                        Answer: [{ type: 1, TTL: 90, data: '79.127.134.129' }]
+                    })
+                });
+            }, 15);
+        });
+    };
+    const failoverIp = await tmdbFunction.resolveUpstreamIpViaDoh('image.tmdb.org', failoverDohFetch);
+    assert(failoverIp === '79.127.134.129', `Paralel DoH hızlı Google yanıtını döndürmeli, gelen: ${failoverIp}`);
+    assert(cloudflareAborted === true, 'Kazanan DoH sağlayıcısından sonra kaybeden sağlayıcı iptal edilmeli');
+
+    tmdbFunction._resetDohCache();
+    let failThenRetryCount = 0;
+    const failAllDoh = async () => {
+        failThenRetryCount += 1;
+        return { ok: false, status: 503 };
+    };
+    const failedIp = await tmdbFunction.resolveUpstreamIpViaDoh('api.themoviedb.org', failAllDoh);
+    assert(failedIp === null && failThenRetryCount === 2, 'Tüm DoH sağlayıcıları başarısız olursa null dönmeli');
+    const retryIp = await tmdbFunction.resolveUpstreamIpViaDoh('api.themoviedb.org', async () => {
+        failThenRetryCount += 1;
+        return {
+            ok: true,
+            json: async () => ({ Answer: [{ type: 1, TTL: 60, data: '3.160.57.74' }] })
+        };
+    });
+    assert(retryIp === '3.160.57.74' && failThenRetryCount === 4, 'Başarısız DoH sonucu önbelleklenmemeli');
+
+    // 6) requestViaResolvedIp: gzip, br, deflate decompression, Accept-Encoding, and maxBytes enforcement
+    const sampleJson = JSON.stringify({ id: 550, title: 'Dövüş Kulübü', items: Array.from({ length: 50 }, (_, i) => i) });
+    for (const [encoding, compressedBody] of [
+        ['gzip', zlib.gzipSync(Buffer.from(sampleJson))],
+        ['br', zlib.brotliCompressSync(Buffer.from(sampleJson))],
+        ['deflate', zlib.deflateSync(Buffer.from(sampleJson))]
+    ]) {
+        const { requestImpl, state } = createMockHttpsRequest({
+            statusCode: 200,
+            headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'content-encoding': encoding
+            },
+            body: compressedBody
+        });
+        const out = await tmdbFunction.requestViaResolvedIp(
+            '3.160.57.74',
+            'api.themoviedb.org',
+            '/3/movie/550',
+            'application/json',
+            2 * 1024 * 1024,
+            5000,
+            requestImpl
+        );
+        assert(
+            state.capturedOptions.headers['Accept-Encoding'] === 'gzip, deflate, br',
+            'JSON direct-IP isteği Accept-Encoding: gzip, deflate, br göndermeli'
+        );
+        assert(
+            out.statusCode === 200 && out.bodyBuffer.toString('utf8') === sampleJson,
+            `${encoding} sıkıştırmalı yanıt doğru açılmalı`
+        );
+    }
+
+    // Image request must keep Accept-Encoding: identity
+    {
+        const { requestImpl, state } = createMockHttpsRequest({
+            statusCode: 200,
+            headers: { 'content-type': 'image/png' },
+            body: VALID_1X1_PNG
+        });
+        const imgOut = await tmdbFunction.requestViaResolvedIp(
+            '79.127.134.129',
+            'image.tmdb.org',
+            '/t/p/w500/poster.png',
+            'image/*',
+            5 * 1024 * 1024,
+            5000,
+            requestImpl
+        );
+        assert(
+            state.capturedOptions.headers['Accept-Encoding'] === 'identity',
+            'Görsel direct-IP isteği Accept-Encoding: identity göndermeli'
+        );
+        assert(imgOut.bodyBuffer.equals(VALID_1X1_PNG), 'Görsel direct-IP baytları korunmalı');
+    }
+
+    // Decompressed size exceeding maxBytes (compression bomb protection) -> destroys res & req, rejects, handler returns 502
+    {
+        const expandedPayload = Buffer.from('A'.repeat(20_000));
+        const gzipBomb = zlib.gzipSync(expandedPayload);
+        assert(gzipBomb.length < 1024, 'Test sıkıştırılmış yükü maxBytes sınırından küçük olmalı');
+        const { requestImpl, state } = createMockHttpsRequest({
+            statusCode: 200,
+            headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+            body: gzipBomb
+        });
+
+        let limitError = null;
+        try {
+            await tmdbFunction.requestViaResolvedIp(
+                '3.160.57.74',
+                'api.themoviedb.org',
+                '/3/movie/550',
+                'application/json',
+                1024,
+                5000,
+                requestImpl
+            );
+        } catch (err) {
+            limitError = err;
+        }
+        assert(
+            limitError && limitError.message.includes('size limit exceeded'),
+            'Açılmış boyutu maxBytes aşan sıkıştırılmış yanıt reddedilmeli'
+        );
+        assert(state.resDestroyed && state.reqDestroyed, 'Limit aşımında hem yanıt akışı hem istek sonlandırılmalı');
+
+        // Verify handler maps this error to 502
+        tmdbFunction._resetDohCache();
+        const originalConsoleError = console.error;
+        try {
+            console.error = () => {};
+            const bombHandlerRes = await tmdbFunction.handler(
+                { httpMethod: 'GET', queryStringParameters: { target: 'api', path: '/3/movie/550' } },
+                {
+                    lookupImpl: async () => [{ address: '127.0.0.1', family: 4 }],
+                    dohResolver: async () => '3.160.57.74',
+                    directIpRequest: (ip, host, p, accept, _max, timeout) => {
+                        const mock = createMockHttpsRequest({
+                            statusCode: 200,
+                            headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+                            body: gzipBomb
+                        });
+                        return tmdbFunction.requestViaResolvedIp(ip, host, p, accept, 1024, timeout, mock.requestImpl);
+                    }
+                }
+            );
+            assert(bombHandlerRes.statusCode === 502, `maxBytes aşımı handler tarafında 502 dönmeli, gelen: ${bombHandlerRes.statusCode}`);
+        } finally {
+            console.error = originalConsoleError;
+        }
+    }
+
+    // Corrupted gzip stream -> destroys res & req and rejects
+    {
+        const { requestImpl, state } = createMockHttpsRequest({
+            statusCode: 200,
+            headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+            body: Buffer.from('not-valid-gzip-data')
+        });
+        let corruptErr = null;
+        try {
+            await tmdbFunction.requestViaResolvedIp(
+                '3.160.57.74',
+                'api.themoviedb.org',
+                '/3/movie/550',
+                'application/json',
+                2 * 1024 * 1024,
+                5000,
+                requestImpl
+            );
+        } catch (err) {
+            corruptErr = err;
+        }
+        assert(Boolean(corruptErr), 'Bozuk gzip akışı hata vermeli');
+        assert(state.resDestroyed && state.reqDestroyed, 'Bozuk gzip akışında hem yanıt hem istek sonlandırılmalı');
+    }
+
+    tmdbFunction._resetDohCache();
 }
 
 async function runImdbEnrichmentUnitTests() {
@@ -771,6 +1210,7 @@ async function runAsyncIndexPreloadUnitTests() {
 async function runRateLimitUnitTests() {
     let now = 0;
     tmdbFunction._resetRateLimit({ now: () => now });
+    tmdbFunction._resetDohCache();
 
     let lookupCalls = 0;
     let fetchCalls = 0;
@@ -811,7 +1251,7 @@ async function runRateLimitUnitTests() {
         JSON.parse(limitedApi.body).error === 'Çok fazla istek. Lütfen biraz sonra tekrar deneyin.',
         '429 yanıtı beklenen Türkçe hata mesajını içermeli'
     );
-    assert(lookupCalls === 120 && fetchCalls === 120, '429 isteği DNS veya upstream çağrısı yapmamalı');
+    assert(lookupCalls === 1 && fetchCalls === 120, 'DNS kararı önbellekten dönmeli ve 429 isteği upstream çağrısı yapmamalı');
     assert((await sendRequest({ target: 'other' })).statusCode === 429, 'Kota, hedef ve yol doğrulamasından önce uygulanmalı');
 
     for (let request = 1; request <= 300; request += 1) {
@@ -988,6 +1428,7 @@ async function createIsolatedPage(browser) {
 async function runBrowserIntegrationTests() {
     tmdbFunction._setIndexBufferForTests(null);
     tmdbFunction._resetRateLimit();
+    tmdbFunction._resetDohCache();
     console.log('2) TMDB API proxy ve görsel fallback entegrasyon testleri çalıştırılıyor...');
     let testServer;
     let browser;
@@ -1186,6 +1627,7 @@ async function runBrowserIntegrationTests() {
             tmdbFunction._resetIndexCache();
             testServer?.server.close();
             tmdbFunction._resetRateLimit();
+            tmdbFunction._resetDohCache();
         }
     }
 }
