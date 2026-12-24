@@ -540,14 +540,14 @@ async function runAccessibilityTests() {
 
         await page.waitForFunction(() => {
             const modal = document.getElementById('details-modal');
-            const trailerBtn = modal ? modal.querySelector('.details-left button[onclick*="openTrailer"]') : null;
+            const trailerBtn = modal ? modal.querySelector('.details-left button[data-action="open-trailer"]') : null;
             const title = document.getElementById('details-title');
             return trailerBtn !== null && title && title.textContent.includes('Accessibility Inception');
         });
 
         assert(await page.evaluate(() => document.getElementById('main-content').inert === true), 'Journey D FAILED: #main-content is not inert while details modal open');
 
-        await page.focus('.details-left button[onclick*="openTrailer"]');
+        await page.focus('.details-left button[data-action="open-trailer"]');
         await page.keyboard.press('Enter');
 
         await page.waitForFunction(() => {
@@ -588,7 +588,7 @@ async function runAccessibilityTests() {
         });
 
         const nativeCloseFocusState = await page.evaluate(() => {
-            const trailerBtn = document.querySelector('.details-left button[onclick*="openTrailer"]');
+            const trailerBtn = document.querySelector('.details-left button[data-action="open-trailer"]');
             const detailsClose = document.querySelector('#details-modal .close-btn');
             return {
                 onTrailerTrigger: document.activeElement === trailerBtn,
@@ -611,7 +611,7 @@ async function runAccessibilityTests() {
             return tm && !tm.classList.contains('active') && dm && dm.classList.contains('active') && !dm.classList.contains('modal-underlay');
         });
         assert(await page.evaluate(() => {
-            const btn = document.querySelector('.details-left button[onclick*="openTrailer"]');
+            const btn = document.querySelector('.details-left button[data-action="open-trailer"]');
             return document.activeElement === btn;
         }), 'Journey D FAILED: Escape did not return focus to trailer button inside details');
 
@@ -1672,7 +1672,7 @@ async function runAccessibilityTests() {
         console.log('\n--- Running Blocker 3: Router Transient Modal Cleanup ---');
 
         // A. Production search -> Movie A -> real recommendation Movie B -> real Trailer -> browser Back -> Movie A.
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
         await page.click('#searchInput', { clickCount: 3 });
         await page.keyboard.press('Backspace');
@@ -1689,7 +1689,7 @@ async function runAccessibilityTests() {
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.getElementById('details-title')?.textContent.includes('Keyboard Matrix'));
 
-        await page.focus('.details-left button[onclick*="openTrailer"]');
+        await page.focus('.details-left button[data-action="open-trailer"]');
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.getElementById('trailer-modal')?.classList.contains('active'));
 
@@ -1727,9 +1727,9 @@ async function runAccessibilityTests() {
         await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
 
         // B. Random modal -> real browser history change -> overlay/stack/background cleanup.
-        await page.click('.nav-links a[onclick*="games"]');
+        await page.click('.nav-links a[data-tab="games"]');
         await page.waitForFunction(() => window.location.pathname === '/oyunlar');
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => window.location.pathname === '/nerede-izlerim');
 
         await page.focus('#surprise-btn');
@@ -1760,7 +1760,7 @@ async function runAccessibilityTests() {
         // BLOCKER 4: WATCHLIST HEART ARIA STATE
         // ==========================================
         console.log('\n--- Running Blocker 4: Watchlist Heart ARIA State ---');
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
         await page.evaluate(() => localStorage.removeItem('watchlist'));
         await page.click('#searchInput', { clickCount: 3 });
@@ -1781,7 +1781,7 @@ async function runAccessibilityTests() {
         await page.focus('#search-results .btn-heart');
         await page.keyboard.press('Enter');
         const watchlistAdded = await page.evaluate(() => {
-            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"], button[onclick*="toggleWatchlist(this, 101"]'));
+            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"]'));
             const stored = JSON.parse(localStorage.getItem('watchlist') || '[]');
             return {
                 saved: stored.some(item => item.id === 101),
@@ -1805,7 +1805,7 @@ async function runAccessibilityTests() {
         await page.focus('#search-results .btn-heart');
         await page.keyboard.press('Enter');
         const watchlistRemoved = await page.evaluate(() => {
-            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"], button[onclick*="toggleWatchlist(this, 101"]'));
+            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"]'));
             const stored = JSON.parse(localStorage.getItem('watchlist') || '[]');
             return {
                 saved: stored.some(item => item.id === 101),

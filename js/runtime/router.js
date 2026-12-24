@@ -909,7 +909,7 @@ function handleRoute({ searchFilterChange = false } = {}) {
 
                 const navLink =
                     document.querySelector(
-                        '.nav-links a[onclick*="platform"]'
+                        '.nav-links a[data-tab="platform"]'
                     );
 
                 if (navLink) {

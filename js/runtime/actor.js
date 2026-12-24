@@ -59,7 +59,7 @@ async function renderActor(
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
         document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
         document.getElementById('platform').classList.add('active-tab');
-        const platformLink = document.querySelector('a[onclick*="platform"]');
+        const platformLink = document.querySelector('.nav-links a[data-tab="platform"]');
         if (platformLink) platformLink.classList.add('active');
         
         toggleSelectVisibility('providerFilter', true);
