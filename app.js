@@ -226,7 +226,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }, { rootMargin: '200px' });
         observer.observe(loadMoreBtn);
-        // Hide button visually but keep it in DOM for observer
+        // Hide button visually and remove from keyboard tab order while keeping layout box for observer
+        loadMoreBtn.setAttribute('tabindex', '-1');
+        loadMoreBtn.setAttribute('aria-hidden', 'true');
         loadMoreBtn.style.opacity = '0';
         loadMoreBtn.style.pointerEvents = 'none';
         loadMoreBtn.style.height = '10px';

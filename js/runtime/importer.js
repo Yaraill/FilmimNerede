@@ -1576,6 +1576,15 @@ function updateExternalImportProgressUi(done, total, rateWaitSeconds = 0) {
     }
 }
 
+function teardownExternalImportModal() {
+    if (activeExternalImportAbortController) {
+        activeExternalImportAbortController.abort();
+        activeExternalImportAbortController = null;
+    }
+    activeExternalImportSession = null;
+    hideExternalImportPosterPreview();
+}
+
 function openExternalImportModalForProgress() {
     const modal = document.getElementById('external-import-modal');
     const manager = typeof window !== 'undefined' ? window.ModalManager : null;
@@ -1587,7 +1596,7 @@ function openExternalImportModalForProgress() {
     if (previewSec) previewSec.hidden = true;
 
     updateExternalImportProgressUi(0, 1, 0);
-    manager.openModal(modal);
+    manager.openModal(modal, null, { onClose: teardownExternalImportModal });
 }
 
 function closeExternalImportModal(event = null, force = false) {
@@ -1596,12 +1605,7 @@ function closeExternalImportModal(event = null, force = false) {
     if (!modal) return;
     if (!force && event && event.target !== modal) return;
 
-    if (activeExternalImportAbortController) {
-        activeExternalImportAbortController.abort();
-        activeExternalImportAbortController = null;
-    }
-    activeExternalImportSession = null;
-    hideExternalImportPosterPreview();
+    teardownExternalImportModal();
 
     if (typeof manager?.closeModal === 'function') {
         manager.closeModal(modal);

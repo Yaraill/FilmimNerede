@@ -489,6 +489,11 @@ async function startNewGame() {
         document.getElementById('game-loading').style.display = 'none';
         document.getElementById('game-container').style.display = 'block';
 
+        const firstOption = optionsContainer.querySelector('button:not([disabled])');
+        if (firstOption && typeof firstOption.focus === 'function') {
+            firstOption.focus({ preventScroll: true });
+        }
+
         // Oyun yüklendikten sonra kaydırma yap (Başlığı gizle, afişe odakla)
         setTimeout(() => {
             const container = document.getElementById('game-container');
@@ -507,6 +512,9 @@ async function startNewGame() {
         if (startBtn) {
             startBtn.style.display = 'inline-block';
             startBtn.innerHTML = '<i class="fas fa-redo"></i> Tekrar Dene';
+            if (!document.activeElement || document.activeElement === document.body || document.activeElement === document.documentElement) {
+                startBtn.focus({ preventScroll: true });
+            }
         }
     }
 }
@@ -552,6 +560,9 @@ function makeGameGuess(guessedId, btn) {
         const nextBtn = document.getElementById('game-next-btn');
         if(nextBtn) {
             nextBtn.style.display = 'inline-flex';
+            if (typeof nextBtn.focus === 'function') {
+                nextBtn.focus({ preventScroll: true });
+            }
         }
     } else {
         // Yanlış Bildi
@@ -563,9 +574,17 @@ function makeGameGuess(guessedId, btn) {
         if(gameAttempts === 1) {
             document.getElementById('game-result').innerHTML = '<span style="color:#f44336"><i class="fas fa-times-circle"></i> Yanlış! 1. İpucu açıldı.</span>';
             document.getElementById('clue-1').style.display = 'inline-block';
+            const nextEnabledOption = document.querySelector('#game-options button:not([disabled])');
+            if (nextEnabledOption && typeof nextEnabledOption.focus === 'function') {
+                nextEnabledOption.focus({ preventScroll: true });
+            }
         } else if(gameAttempts === 2) {
             document.getElementById('game-result').innerHTML = '<span style="color:#f44336"><i class="fas fa-times-circle"></i> Yanlış! 2. İpucu açıldı.</span>';
             document.getElementById('clue-2').style.display = 'inline-block';
+            const nextEnabledOption = document.querySelector('#game-options button:not([disabled])');
+            if (nextEnabledOption && typeof nextEnabledOption.focus === 'function') {
+                nextEnabledOption.focus({ preventScroll: true });
+            }
         } else {
             // Kaybetti
             const gameResult =
@@ -629,6 +648,9 @@ function makeGameGuess(guessedId, btn) {
             const nextBtn = document.getElementById('game-next-btn');
             if(nextBtn) {
                 nextBtn.style.display = 'inline-flex';
+                if (typeof nextBtn.focus === 'function') {
+                    nextBtn.focus({ preventScroll: true });
+                }
             }
         }
     }

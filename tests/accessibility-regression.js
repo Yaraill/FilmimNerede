@@ -1931,6 +1931,194 @@ async function runAccessibilityTests() {
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
 
         // ==========================================
+        // BLOCKER 6: UNIFIED ROUTE FOCUS HANDOFF, MODALMANAGER.CLOSEALL(), DYNAMIC FOCUS & SCROLL PADDING
+        // ==========================================
+        console.log('\n--- Running Blocker 6: Route Focus Handoff, ModalManager.closeAll(), Dynamic Focus & Scroll Padding ---');
+
+        // 6A. ModalManager.closeAll() cleans up #profile-sync-modal and #external-import-modal on history.back()
+        await page.click('.nav-links a[onclick*="games"]');
+        await page.waitForFunction(() => window.location.pathname === '/oyunlar');
+        await page.click('.nav-links a[onclick*="profile"]');
+        await page.waitForFunction(() => window.location.pathname === '/profilim');
+
+        await page.evaluate(() => openProfileSyncModal());
+        await page.waitForFunction(() => document.getElementById('profile-sync-modal')?.classList.contains('active'));
+        await page.evaluate(() => history.back());
+        await page.waitForFunction(() => window.location.pathname === '/oyunlar' && !document.getElementById('profile-sync-modal')?.classList.contains('active'));
+
+        const syncBackState = await page.evaluate(() => ({
+            active: document.getElementById('profile-sync-modal').classList.contains('active'),
+            ariaHidden: document.getElementById('profile-sync-modal').getAttribute('aria-hidden'),
+            mainInert: document.getElementById('main-content').inert,
+            navbarInert: document.querySelector('.navbar').inert,
+            footerInert: document.querySelector('.site-footer').inert,
+            drawerInert: document.getElementById('advanced-search-panel').inert,
+            stackLen: window.ModalManager ? window.ModalManager.stack.length : -1
+        }));
+        assert(syncBackState.active === false, 'Blocker 6A FAILED: #profile-sync-modal stayed active after history.back()');
+        assert(syncBackState.ariaHidden === 'true', `Blocker 6A FAILED: #profile-sync-modal aria-hidden is "${syncBackState.ariaHidden}"`);
+        assert(syncBackState.mainInert === false && syncBackState.navbarInert === false && syncBackState.footerInert === false && syncBackState.drawerInert === false,
+            `Blocker 6A FAILED: background elements remained inert after #profile-sync-modal back navigation: ${JSON.stringify(syncBackState)}`);
+        assert(syncBackState.stackLen === 0, `Blocker 6A FAILED: ModalManager.stack not empty (${syncBackState.stackLen})`);
+
+        await page.click('.nav-links a[onclick*="profile"]');
+        await page.waitForFunction(() => window.location.pathname === '/profilim');
+        await page.evaluate(() => openExternalImportModalForProgress());
+        await page.waitForFunction(() => document.getElementById('external-import-modal')?.classList.contains('active'));
+        await page.evaluate(() => history.back());
+        await page.waitForFunction(() => window.location.pathname === '/oyunlar' && !document.getElementById('external-import-modal')?.classList.contains('active'));
+
+        const importBackState = await page.evaluate(() => ({
+            active: document.getElementById('external-import-modal').classList.contains('active'),
+            ariaHidden: document.getElementById('external-import-modal').getAttribute('aria-hidden'),
+            mainInert: document.getElementById('main-content').inert,
+            stackLen: window.ModalManager ? window.ModalManager.stack.length : -1
+        }));
+        assert(importBackState.active === false, 'Blocker 6A FAILED: #external-import-modal stayed active after history.back()');
+        assert(importBackState.ariaHidden === 'true', `Blocker 6A FAILED: #external-import-modal aria-hidden is "${importBackState.ariaHidden}"`);
+        assert(importBackState.mainInert === false, 'Blocker 6A FAILED: #main-content remained inert after #external-import-modal back navigation');
+        assert(importBackState.stackLen === 0, `Blocker 6A FAILED: ModalManager.stack not empty (${importBackState.stackLen})`);
+
+        // 6B. SPA route transitions via navbar move focus to #main-content; filter-only updates do not steal focus
+        for (const tabSelector of [
+            '.nav-links a[onclick*="now-playing"]',
+            '.nav-links a[onclick*="vizyon"]',
+            '.nav-links a[onclick*="platform"]',
+            '.nav-links a[onclick*="profile"]',
+            '.nav-links a[onclick*="games"]',
+            '.nav-links a[onclick*="imax"]'
+        ]) {
+            await page.click(tabSelector);
+            const activeId = await page.evaluate(() => document.activeElement?.id || '');
+            assert(activeId === 'main-content', `Blocker 6B FAILED: navigating via "${tabSelector}" left focus on "${activeId}", expected "main-content"`);
+        }
+
+        await page.click('.nav-links a[onclick*="platform"]');
+        await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
+        await page.focus('#searchInput');
+        await page.evaluate(() => {
+            handleRoute({ searchFilterChange: true });
+        });
+        const filterActiveId = await page.evaluate(() => document.activeElement?.id || '');
+        assert(filterActiveId === 'searchInput', `Blocker 6B FAILED: searchFilterChange stole focus from #searchInput to "${filterActiveId}"`);
+
+        // 6C. #loadMoreBtn excluded from keyboard tab order while keeping layout box for IntersectionObserver
+        const loadMoreState = await page.evaluate(() => {
+            const btn = document.getElementById('loadMoreBtn');
+            return {
+                tabIndex: btn?.getAttribute('tabindex'),
+                ariaHidden: btn?.getAttribute('aria-hidden'),
+                height: btn?.style.height,
+                hiddenAttr: btn?.hasAttribute('hidden')
+            };
+        });
+        assert(loadMoreState.tabIndex === '-1', `Blocker 6C FAILED: #loadMoreBtn tabindex is "${loadMoreState.tabIndex}", expected "-1"`);
+        assert(loadMoreState.ariaHidden === 'true', `Blocker 6C FAILED: #loadMoreBtn aria-hidden is "${loadMoreState.ariaHidden}", expected "true"`);
+        assert(loadMoreState.hiddenAttr === false && loadMoreState.height === '10px', `Blocker 6C FAILED: #loadMoreBtn lost observer layout box: ${JSON.stringify(loadMoreState)}`);
+
+        // 6D. Profile watchlist removal preserves focus on adjacent card or section fallback
+        await page.evaluate(() => {
+            const items = [
+                { id: 101, title: 'Accessibility Inception', media_type: 'movie', release_date: '2010-07-16', poster_path: '/poster1.jpg', vote_average: 8.8, genre_ids: [28] },
+                { id: 102, title: 'Keyboard Matrix', media_type: 'movie', release_date: '1999-03-31', poster_path: '/poster2.jpg', vote_average: 8.7, genre_ids: [28] }
+            ];
+            localStorage.setItem('watchlist', JSON.stringify(items));
+        });
+        await page.click('.nav-links a[onclick*="profile"]');
+        await page.waitForFunction(() => document.querySelectorAll('#watchlist-grid .movie-card').length === 2);
+
+        await page.focus('#watchlist-grid .movie-card:first-child .btn-heart');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelectorAll('#watchlist-grid .movie-card').length === 1);
+
+        const afterFirstRemovalFocus = await page.evaluate(() => {
+            const active = document.activeElement;
+            return {
+                isHeart: active?.classList.contains('btn-heart') || false,
+                inWatchlistGrid: Boolean(document.getElementById('watchlist-grid')?.contains(active)),
+                tag: active?.tagName || ''
+            };
+        });
+        assert(afterFirstRemovalFocus.inWatchlistGrid && afterFirstRemovalFocus.isHeart,
+            `Blocker 6D FAILED: removing first watchlist item did not move focus to remaining card heart: ${JSON.stringify(afterFirstRemovalFocus)}`);
+
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelectorAll('#watchlist-grid .movie-card').length === 0);
+
+        const afterLastRemovalFocus = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName || '');
+        assert(afterLastRemovalFocus === 'profile-watchlist',
+            `Blocker 6D FAILED: removing last watchlist item left focus on "${afterLastRemovalFocus}", expected "profile-watchlist"`);
+
+        // 6E. Poster Game preserves focus across round start, wrong guesses, and round end
+        await page.click('.nav-links a[onclick*="games"]');
+        await page.waitForFunction(() => document.getElementById('games')?.classList.contains('active-tab'));
+        await page.focus('#game-start-btn');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelectorAll('#game-options button').length >= 2 && document.getElementById('game-container')?.style.display === 'block');
+
+        const gameStartFocus = await page.evaluate(() => ({
+            inOptions: Boolean(document.getElementById('game-options')?.contains(document.activeElement)),
+            disabled: Boolean(document.activeElement?.disabled)
+        }));
+        assert(gameStartFocus.inOptions && !gameStartFocus.disabled,
+            `Blocker 6E FAILED: starting Poster Game did not focus an enabled option button: ${JSON.stringify(gameStartFocus)}`);
+
+        // Trigger a wrong guess (attempt 1)
+        const wrongIndex = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('#game-options button'));
+            return btns.findIndex(b => b.innerText !== currentGameMovie?.title);
+        });
+        if (wrongIndex !== -1) {
+            await page.evaluate((idx) => {
+                const btns = Array.from(document.querySelectorAll('#game-options button'));
+                btns[idx].focus();
+                btns[idx].click();
+            }, wrongIndex);
+            const afterWrongFocus = await page.evaluate(() => ({
+                inOptions: Boolean(document.getElementById('game-options')?.contains(document.activeElement)),
+                disabled: Boolean(document.activeElement?.disabled)
+            }));
+            assert(afterWrongFocus.inOptions && !afterWrongFocus.disabled,
+                `Blocker 6E FAILED: wrong guess did not move focus to a remaining enabled option button: ${JSON.stringify(afterWrongFocus)}`);
+        }
+
+        // Trigger the correct guess -> focus moves to #game-next-btn
+        const correctIndex = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('#game-options button'));
+            return btns.findIndex(b => b.innerText === currentGameMovie?.title);
+        });
+        assert(correctIndex !== -1, 'Blocker 6E FAILED: could not find correct option button in Poster Game');
+        await page.evaluate((idx) => {
+            const btns = Array.from(document.querySelectorAll('#game-options button'));
+            btns[idx].focus();
+            btns[idx].click();
+        }, correctIndex);
+        const afterWinFocus = await page.evaluate(() => document.activeElement?.id || '');
+        assert(afterWinFocus === 'game-next-btn',
+            `Blocker 6E FAILED: winning Poster Game round left focus on "${afterWinFocus}", expected "game-next-btn"`);
+
+        // 6F. html scroll-padding-top clears sticky .navbar and .glass-nav on desktop and mobile
+        const desktopScrollPadding = await page.evaluate(() => {
+            const sp = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+            const navRect = document.querySelector('.navbar')?.getBoundingClientRect();
+            return { scrollPaddingTop: sp, navHeight: navRect ? navRect.height : 0 };
+        });
+        assert(desktopScrollPadding.scrollPaddingTop >= desktopScrollPadding.navHeight && desktopScrollPadding.scrollPaddingTop >= 140,
+            `Blocker 6F FAILED: desktop scroll-padding-top (${desktopScrollPadding.scrollPaddingTop}px) does not clear sticky headers (navbar=${desktopScrollPadding.navHeight}px)`);
+
+        await page.setViewport({ width: 390, height: 844 });
+        const mobileScrollPadding = await page.evaluate(() => {
+            const sp = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+            const navRect = document.querySelector('.navbar')?.getBoundingClientRect();
+            return { scrollPaddingTop: sp, navHeight: navRect ? navRect.height : 0 };
+        });
+        assert(mobileScrollPadding.scrollPaddingTop >= mobileScrollPadding.navHeight,
+            `Blocker 6F FAILED: mobile scroll-padding-top (${mobileScrollPadding.scrollPaddingTop}px) does not clear mobile navbar (${mobileScrollPadding.navHeight}px)`);
+        await page.setViewport({ width: 1280, height: 800 });
+
+        console.log('[PASS] Blocker 6: Route focus handoff, ModalManager.closeAll(), #loadMoreBtn, watchlist/game focus, and scroll-padding-top verified');
+
+        // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
         // ==========================================
         console.log('\n--- Running Journey O: Zero Unhandled Page Errors ---');
