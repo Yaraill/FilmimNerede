@@ -89,6 +89,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else if (topModal.id === 'actor-modal') {
                         closeActor(null, true);
                     } else if (topModal.id === 'external-import-modal') {
+                        const posterPreview = document.getElementById('external-import-poster-preview');
+                        if (posterPreview && !posterPreview.hidden) {
+                            if (typeof hideExternalImportPosterPreview === 'function') {
+                                hideExternalImportPosterPreview();
+                            } else {
+                                posterPreview.hidden = true;
+                            }
+                            return;
+                        }
                         closeExternalImportModal(null, true);
                     } else if (topModal.id === 'profile-sync-modal') {
                         closeProfileSyncModal(null, true);
