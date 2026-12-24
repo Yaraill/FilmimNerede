@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
+const axeSource = require('axe-core').source;
 const { toTmdbApiUrl } = require('./helpers/tmdb-proxy-shim');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -85,8 +86,9 @@ async function runAccessibilityTests() {
         console.log('Starting local HTTP server for accessibility tests...');
         server = http.createServer((req, res) => {
             const urlPath = req.url.split('?')[0].split('#')[0];
-            const isSpaRoute = urlPath === '/' || !path.extname(urlPath);
-            const filePath = path.join(ROOT_DIR, isSpaRoute ? 'index.html' : urlPath);
+            const isImaxRoute = urlPath === '/imax' || urlPath === '/imax/';
+            const isSpaRoute = urlPath === '/' || (!isImaxRoute && !path.extname(urlPath));
+            const filePath = path.join(ROOT_DIR, isImaxRoute ? 'imax.html' : (isSpaRoute ? 'index.html' : urlPath));
 
             if (!filePath.startsWith(ROOT_DIR)) {
                 res.writeHead(403);
@@ -1823,6 +1825,99 @@ async function runAccessibilityTests() {
             assert(state.label === 'Listeme ekle', `Blocker 4 FAILED: same-movie button ${index} aria-label is "${state.label}" after remove`);
         });
         console.log('[PASS] Blocker 4: Real movie-card keyboard watchlist toggle keeps localStorage, visual and ARIA state synchronized');
+
+        // ==========================================
+        // AXE-CORE COLOR-CONTRAST REGRESSION (DARK & LIGHT THEMES)
+        // ==========================================
+        console.log('\n--- Running Axe-Core Color-Contrast Regression (Dark & Light Themes) ---');
+        async function assertZeroContrastViolations(label) {
+            await page.waitForFunction(() => {
+                const activeTab = document.querySelector('.tab-content.active-tab');
+                const activeModal = document.querySelector('.modal.active');
+                const tabOk = !activeTab || parseFloat(getComputedStyle(activeTab).opacity) >= 0.99;
+                const modalOk = !activeModal || parseFloat(getComputedStyle(activeModal).opacity) >= 0.99;
+                return tabOk && modalOk;
+            }, { timeout: 3000 });
+            const hasAxe = await page.evaluate(() => typeof window.axe !== 'undefined');
+            if (!hasAxe) {
+                await page.addScriptTag({ content: axeSource });
+            }
+            const result = await page.evaluate(() => window.axe.run({ runOnly: ['color-contrast'] }));
+            const nodes = result.violations.flatMap(v =>
+                v.nodes.map(n => `${n.target.join(' ')} :: ${n.failureSummary.replace(/\n/g, ' | ')}`)
+            );
+            assert(
+                nodes.length === 0,
+                `Color-contrast check FAILED for [${label}] (${nodes.length} violations):\n  - ${nodes.join('\n  - ')}`
+            );
+            console.log(`[PASS] Axe color-contrast [${label}]: 0 violations`);
+        }
+
+        for (const theme of ['dark', 'light']) {
+            await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+            await new Promise(r => setTimeout(r, 400));
+            await page.evaluate(t => {
+                document.body.classList.toggle('light-theme', t === 'light');
+            }, theme);
+            await assertZeroContrastViolations(`home-${theme}`);
+
+            await page.evaluate(async () => {
+                switchTab(null, 'platform');
+                document.getElementById('searchInput').value = 'Inception';
+                await searchMovie(true);
+            });
+            await new Promise(r => setTimeout(r, 300));
+            await assertZeroContrastViolations(`platform-${theme}`);
+
+            await page.evaluate(() => {
+                switchTab(null, 'games');
+                const sb = document.getElementById('game-score-board');
+                if (sb) sb.style.display = 'flex';
+            });
+            await new Promise(r => setTimeout(r, 200));
+            await assertZeroContrastViolations(`games-${theme}`);
+
+            await page.evaluate(() => switchTab(null, 'profile'));
+            await new Promise(r => setTimeout(r, 250));
+            await assertZeroContrastViolations(`profile-${theme}`);
+
+            await page.evaluate(() => openDetails(101, 'movie'));
+            await new Promise(r => setTimeout(r, 400));
+            await assertZeroContrastViolations(`details-${theme}`);
+            await page.evaluate(() => closeDetails(null, true));
+
+            await page.evaluate(() => {
+                const actorModal = document.getElementById('actor-modal');
+                if (actorModal) {
+                    const bio = document.getElementById('actor-bio');
+                    const bday = document.getElementById('actor-bday');
+                    const place = document.getElementById('actor-place');
+                    if (bio) bio.textContent = 'Known for accessible roles in sci-fi cinema.';
+                    if (bday) bday.textContent = '1964-09-02';
+                    if (place) place.textContent = 'Beirut, Lebanon';
+                    actorModal.classList.add('active');
+                    actorModal.setAttribute('aria-hidden', 'false');
+                }
+            });
+            await new Promise(r => setTimeout(r, 200));
+            await assertZeroContrastViolations(`actor-modal-${theme}`);
+            await page.evaluate(() => {
+                const actorModal = document.getElementById('actor-modal');
+                if (actorModal) {
+                    actorModal.classList.remove('active');
+                    actorModal.setAttribute('aria-hidden', 'true');
+                }
+            });
+
+            await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
+            await page.goto(`http://127.0.0.1:${port}/imax.html`, { waitUntil: 'domcontentloaded' });
+            await new Promise(r => setTimeout(r, 250));
+            await page.evaluate(t => {
+                document.body.classList.toggle('light-theme', t === 'light');
+            }, theme);
+            await assertZeroContrastViolations(`imax-${theme}`);
+        }
+        await page.emulateMediaFeatures([]);
 
         // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS

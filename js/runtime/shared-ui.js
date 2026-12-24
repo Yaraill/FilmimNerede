@@ -725,10 +725,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
             );
 
         dateOrProviderHtml = `
-            <div
-                class="movie-date"
-                style="color:var(--primary-color)"
-            >
+            <div class="movie-date">
                 Vizyon: ${escapeHtml(formattedDate)}
             </div>
         `;

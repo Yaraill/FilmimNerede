@@ -1806,7 +1806,7 @@ async function loadTrendingActors(
         }
 
         container.innerHTML =
-            "<div style='color:red'>Oyuncular yüklenemedi.</div>";
+            '<div class="status-text-danger">Oyuncular yüklenemedi.</div>';
     }
 }
 
@@ -2477,7 +2477,7 @@ async function openCollection(
             );
 
         heading.style.cssText =
-            'color:var(--primary-color);' +
+            'color:var(--primary-text);' +
             'font-size:2rem;' +
             'margin-bottom:10px;';
 
@@ -2554,7 +2554,7 @@ async function openCollection(
         }
 
         container.innerHTML =
-            "<div style='color:red'>Hata oluştu.</div>";
+            '<div class="status-text-danger">Hata oluştu.</div>';
     }
 }
 
@@ -2589,7 +2589,7 @@ async function loadSmartRecommendations(
             if (list) {
                 list.innerHTML = `
                     <div class="recommendations-empty-state" style="grid-column: 1 / -1; text-align: center; padding: 30px 15px; color: var(--text-muted);">
-                        <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-color); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
+                        <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-text); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
                         <h4 style="color: var(--text-color); margin-bottom: 8px;">Henüz Yeterli Puanlama Yok</h4>
                         <p style="max-width: 450px; margin: 0 auto; line-height: 1.5;">İzlediğiniz film veya dizilere puan vererek zevkinize özel akıllı önerileri burada görebilirsiniz.</p>
                     </div>

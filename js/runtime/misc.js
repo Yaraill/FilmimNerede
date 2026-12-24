@@ -514,9 +514,8 @@ async function startNewGame() {
 function makeGameGuess(guessedId, btn) {
     if(guessedId === currentGameMovie.id) {
         // Doğru Bildi!
-        btn.style.background = '#4CAF50';
-        btn.style.borderColor = '#4CAF50';
-        document.getElementById('game-result').innerHTML = '<span style="color:#4CAF50"><i class="fas fa-check-circle"></i> Doğru Bildin!</span>';
+        btn.classList.add('game-option-correct');
+        document.getElementById('game-result').innerHTML = '<span class="status-text-success"><i class="fas fa-check-circle"></i> Doğru Bildin!</span>';
         document.getElementById('game-poster').style.filter = 'blur(0px)';
         const posterEl = document.getElementById('game-poster');
         posterEl.style.cursor = 'pointer';
@@ -555,16 +554,15 @@ function makeGameGuess(guessedId, btn) {
         }
     } else {
         // Yanlış Bildi
-        btn.style.background = '#f44336';
-        btn.style.borderColor = '#f44336';
+        btn.classList.add('game-option-wrong');
         btn.disabled = true;
         gameAttempts++;
         
         if(gameAttempts === 1) {
-            document.getElementById('game-result').innerHTML = '<span style="color:#f44336"><i class="fas fa-times-circle"></i> Yanlış! 1. İpucu açıldı.</span>';
+            document.getElementById('game-result').innerHTML = '<span class="status-text-danger"><i class="fas fa-times-circle"></i> Yanlış! 1. İpucu açıldı.</span>';
             document.getElementById('clue-1').style.display = 'inline-block';
         } else if(gameAttempts === 2) {
-            document.getElementById('game-result').innerHTML = '<span style="color:#f44336"><i class="fas fa-times-circle"></i> Yanlış! 2. İpucu açıldı.</span>';
+            document.getElementById('game-result').innerHTML = '<span class="status-text-danger"><i class="fas fa-times-circle"></i> Yanlış! 2. İpucu açıldı.</span>';
             document.getElementById('clue-2').style.display = 'inline-block';
         } else {
             // Kaybetti
@@ -579,8 +577,8 @@ function makeGameGuess(guessedId, btn) {
                         'span'
                     );
 
-                message.style.color =
-                    '#f44336';
+                message.className =
+                    'status-text-danger';
 
                 const icon =
                     document.createElement(
@@ -622,7 +620,7 @@ function makeGameGuess(guessedId, btn) {
             Array.from(document.getElementById('game-options').children).forEach(b => {
                 b.disabled = true;
                 if(b.innerText === currentGameMovie.title) {
-                    b.style.background = '#4CAF50';
+                    b.classList.add('game-option-correct');
                 }
             });
             // Otomatik geçiş kaldırıldı, kullanıcı next butonuna basacak.
