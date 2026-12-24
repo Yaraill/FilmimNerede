@@ -529,8 +529,38 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
     }
 
     if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
+        const watchlistGrid = document.getElementById('watchlist-grid');
+        const activeEl = document.activeElement;
+        const focusOrigin = watchlistGrid && watchlistGrid.contains(activeEl)
+            ? activeEl
+            : (watchlistGrid && btnElem && watchlistGrid.contains(btnElem) ? btnElem : null);
+        let removedCardIndex = -1;
+        if (!isAdding && focusOrigin && watchlistGrid) {
+            const card = focusOrigin.closest?.('.movie-card');
+            if (card) {
+                const cardsBefore = Array.from(watchlistGrid.querySelectorAll('.movie-card'));
+                removedCardIndex = cardsBefore.indexOf(card);
+            }
+        }
+
         refreshProfileWatchStats(lastProfileRouteContext);
         renderProfileCollectionSection('watchlist', lastProfileRouteContext);
+
+        if (removedCardIndex !== -1 && watchlistGrid) {
+            const remainingCards = Array.from(watchlistGrid.querySelectorAll('.movie-card'));
+            let focusTarget = null;
+            if (remainingCards.length > 0) {
+                const targetCard = remainingCards[Math.min(removedCardIndex, remainingCards.length - 1)];
+                focusTarget = targetCard.querySelector('.btn-heart, .movie-title-btn, button:not([disabled]), a[href]');
+            } else {
+                focusTarget = document.getElementById('profile-watchlist') ||
+                    document.getElementById('profile') ||
+                    document.getElementById('main-content');
+            }
+            if (focusTarget && typeof focusTarget.focus === 'function') {
+                focusTarget.focus({ preventScroll: true });
+            }
+        }
     }
 
     if (typeof announceA11y === 'function') {
@@ -1404,7 +1434,9 @@ function openProfileSyncModal() {
         startProfileSyncCountdown();
     }
     if (window.ModalManager && typeof window.ModalManager.openModal === 'function') {
-        window.ModalManager.openModal(modal, document.getElementById('profile-sync-open-btn'));
+        window.ModalManager.openModal(modal, document.getElementById('profile-sync-open-btn'), {
+            onClose: clearProfileSyncCountdown
+        });
         return;
     }
     modal.classList.add('active');
@@ -4639,7 +4671,14 @@ function openShareListBuilder(initialDraft = null, options = null) {
     document.getElementById('share-list-library-section').hidden = !library.length;
     renderShareListDraft();
     renderShareListPreview(shareListDraft.items[0] || library[0]);
-    manager.openModal(modal);
+    manager.openModal(modal, null, {
+        onClose: () => {
+            cancelShareListSearch();
+            shareListLastSearchResults = [];
+            shareListDraftInitialSignature = '';
+            hideShareListPersonBar();
+        }
+    });
     loadShareListPreviewGenres();
 }
 

@@ -1554,10 +1554,11 @@ const ModalManager = {
         return this.stack.some(entry => entry.element === modalElem || entry.id === modalElem.id || entry.id === modalElem);
     },
 
-    openModal(modalElem, triggerElem = null) {
+    openModal(modalElem, triggerElem = null, options = null) {
         if (!modalElem) return;
 
         const trigger = triggerElem || document.activeElement;
+        const onClose = typeof options?.onClose === 'function' ? options.onClose : null;
 
         if (modalElem.id === 'details-modal') {
             if (!this.externalOriginTrigger || (trigger && !modalElem.contains(trigger))) {
@@ -1585,7 +1586,8 @@ const ModalManager = {
         this.stack.push({
             id: modalElem.id,
             element: modalElem,
-            trigger: trigger
+            trigger: trigger,
+            onClose: onClose
         });
 
         modalElem.style.removeProperty('display');
@@ -1698,6 +1700,65 @@ const ModalManager = {
                 }
             }
             this.externalOriginTrigger = null;
+        }
+    },
+
+    closeAll({ except = [], skipFocusRestore = true } = {}) {
+        const exceptList = Array.isArray(except)
+            ? except
+            : (except && typeof except[Symbol.iterator] === 'function' ? Array.from(except) : [except]);
+        const exceptIds = new Set();
+        const exceptElements = new Set();
+
+        for (const item of exceptList) {
+            if (!item) continue;
+            if (typeof item === 'string') {
+                exceptIds.add(item);
+            } else {
+                exceptElements.add(item);
+                if (item.id) exceptIds.add(item.id);
+            }
+        }
+
+        const isPreserved = (entryOrEl) => {
+            if (!entryOrEl) return false;
+            const el = entryOrEl.element || entryOrEl;
+            const id = entryOrEl.id || el?.id || '';
+            return exceptElements.has(el) || (id && exceptIds.has(id));
+        };
+
+        const snapshot = [...this.stack].reverse();
+        for (const entry of snapshot) {
+            if (isPreserved(entry)) continue;
+            if (typeof entry.onClose === 'function') {
+                try {
+                    entry.onClose(entry.element);
+                } catch (e) {}
+            }
+            this.closeModal(entry.element, { skipFocusRestore });
+        }
+
+        if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+            document.querySelectorAll('.modal.active').forEach(modalEl => {
+                if (isPreserved(modalEl)) return;
+                modalEl.classList.remove('active');
+                modalEl.classList.remove('modal-underlay');
+                modalEl.setAttribute('aria-hidden', 'true');
+                modalEl.inert = true;
+                modalEl.style.removeProperty('display');
+            });
+        }
+
+        if (!this.hasActiveModal() && typeof document !== 'undefined') {
+            const main = document.getElementById('main-content');
+            if (main) main.inert = false;
+            const navbar = document.querySelector('.navbar');
+            if (navbar) navbar.inert = false;
+            const footer = document.querySelector('.site-footer');
+            if (footer) footer.inert = false;
+            const advancedPanel = document.getElementById('advanced-search-panel');
+            if (advancedPanel) advancedPanel.inert = false;
+            if (document.body) document.body.style.overflow = 'auto';
         }
     },
 

@@ -129,6 +129,10 @@ body.light-theme #common-actor-tab .premium-search-input::placeholder {
     font-family: 'Inter', sans-serif;
 }
 
+html {
+    scroll-padding-top: 150px;
+}
+
 html, body {
     overflow-x: clip;
 }
@@ -1067,6 +1071,9 @@ body.light-theme .modal-content.glass {
    Mobil Uyumluluk (Responsive)
    ========================================= */
 @media (max-width: 768px) {
+    html {
+        scroll-padding-top: 185px;
+    }
     .navbar {
         flex-direction: column;
         gap: 1.5rem;
@@ -3819,6 +3826,10 @@ body.light-theme .custom-year-error {
 :focus-visible {
     outline: 2px solid var(--accent-color, #10b981) !important;
     outline-offset: 2px !important;
+}
+
+#main-content:focus:not(:focus-visible) {
+    outline: none;
 }
 
 /* Mobile Hamburger Button Reset */
