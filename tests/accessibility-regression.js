@@ -569,8 +569,18 @@ async function runAccessibilityTests() {
             const iframe = document.querySelector('#trailer-modal #video-container iframe');
             return iframe && iframe.offsetParent !== null;
         });
-        // Give the mocked cross-origin iframe a brief tick to finish parsing its button
-        await new Promise(r => setTimeout(r, 100));
+        // Wait deterministically for the mocked cross-origin iframe to load its focusable button
+        const trailerFrame = await (async () => {
+            const deadline = Date.now() + 5000;
+            while (Date.now() < deadline) {
+                const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed/'));
+                if (frame) return frame;
+                await new Promise((r) => setTimeout(r, 25));
+            }
+            return null;
+        })();
+        assert(trailerFrame !== null, 'Journey D FAILED: mocked trailer iframe frame did not attach');
+        await trailerFrame.waitForSelector('#yt-play');
 
         assert(
             await page.evaluate(() => document.getElementById('trailer-modal').getAttribute('aria-modal') === 'true'),
