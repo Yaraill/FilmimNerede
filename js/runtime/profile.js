@@ -1934,6 +1934,14 @@ function syncWatchlistProviderScanBar({
     }
 }
 
+const profileTurkishCollator = (typeof Intl !== 'undefined' && typeof Intl.Collator === 'function')
+    ? new Intl.Collator('tr')
+    : null;
+
+function compareProfileTitles(a, b) {
+    return profileTurkishCollator ? profileTurkishCollator.compare(a, b) : a.localeCompare(b, 'tr');
+}
+
 function getProfileItemYearNumber(item) {
     const raw = String(item?.release_date || item?.first_air_date || '').trim();
     const match = /^(\d{4})/.exec(raw);
@@ -2088,46 +2096,50 @@ function filterAndSortProfileItems(rawItems, section, savedRatings) {
     const filtered = state.media === 'all'
         ? providerMatched
         : providerMatched.filter(entry => entry.mediaType === state.media);
-    const providerFiltered = filtered;
+    const sortMode = state.sort;
+    let sortedEntries = filtered;
 
-    providerFiltered.sort((a, b) => {
-        if (state.sort === 'rating-desc') {
-            const ra = getProfileItemRatingValue(a.item, a.mediaType, savedRatings);
-            const rb = getProfileItemRatingValue(b.item, b.mediaType, savedRatings);
-            if (rb !== ra) return rb - ra;
-            return b.index - a.index;
+    if (filtered.length > 1) {
+        if (sortMode === 'rating-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemRatingValue(entry.item, entry.mediaType, savedRatings) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'rating-asc') {
+            sortedEntries = filtered
+                .map(entry => {
+                    const rating = getProfileItemRatingValue(entry.item, entry.mediaType, savedRatings);
+                    return { entry, key: rating < 0 ? 999 : rating };
+                })
+                .sort((a, b) => (a.key - b.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'title-asc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: String(entry.item?.title || entry.item?.name || '').trim() }))
+                .sort((a, b) => compareProfileTitles(a.key, b.key))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'year-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemYearNumber(entry.item) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'year-asc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemYearNumber(entry.item) || 9999 }))
+                .sort((a, b) => (a.key - b.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else if (sortMode === 'score-desc' || sortMode === 'tmdb-desc') {
+            sortedEntries = filtered
+                .map(entry => ({ entry, key: getProfileItemScore(entry.item) }))
+                .sort((a, b) => (b.key - a.key) || (b.entry.index - a.entry.index))
+                .map(wrapped => wrapped.entry);
+        } else {
+            sortedEntries.sort((a, b) => b.index - a.index);
         }
-        if (state.sort === 'rating-asc') {
-            const ra = getProfileItemRatingValue(a.item, a.mediaType, savedRatings);
-            const rb = getProfileItemRatingValue(b.item, b.mediaType, savedRatings);
-            const normA = ra < 0 ? 999 : ra;
-            const normB = rb < 0 ? 999 : rb;
-            if (normA !== normB) return normA - normB;
-            return b.index - a.index;
-        }
-        if (state.sort === 'title-asc') {
-            const ta = String(a.item?.title || a.item?.name || '').trim();
-            const tb = String(b.item?.title || b.item?.name || '').trim();
-            return ta.localeCompare(tb, 'tr');
-        }
-        if (state.sort === 'year-desc') {
-            return getProfileItemYearNumber(b.item) - getProfileItemYearNumber(a.item) || (b.index - a.index);
-        }
-        if (state.sort === 'year-asc') {
-            const ya = getProfileItemYearNumber(a.item) || 9999;
-            const yb = getProfileItemYearNumber(b.item) || 9999;
-            return ya - yb || (b.index - a.index);
-        }
-        if (state.sort === 'score-desc' || state.sort === 'tmdb-desc') {
-            const va = getProfileItemScore(a.item);
-            const vb = getProfileItemScore(b.item);
-            return vb - va || (b.index - a.index);
-        }
-        return b.index - a.index;
-    });
+    }
 
     return {
-        entries: providerFiltered,
+        entries: sortedEntries,
         totalCount: indexed.length,
         queryMatchedCount: countSource.length,
         movieCount,
