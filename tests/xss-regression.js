@@ -683,18 +683,18 @@ async function runTest() {
                     await window
                         .loadCuratedCollections();
 
-                    const curatedImages =
+                    const curatedCards =
                         Array.from(
                             document
                                 .querySelectorAll(
-                                    '#curated-collections-list img'
+                                    '#curated-collections-list .movie-card'
                                 )
                         );
 
                     check(
-                        curatedImages.some(
-                            image =>
-                                image.alt ===
+                        curatedCards.some(
+                            card =>
+                                card.title ===
                                 payload
                         ),
                         'Collection name should remain plain data'

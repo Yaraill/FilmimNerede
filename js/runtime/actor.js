@@ -19,8 +19,297 @@ function openActorDetails(
 }
 
 let actorRequestGeneration = 0;
-const actorRuntimeCache = new Map();
-const actorProviderFilterCache = new Map();
+const ACTOR_DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const ACTOR_DETAIL_CACHE_MAX_ENTRIES = 50;
+const actorDetailCache = new Map();
+const actorDetailInflight = new Map();
+
+function createActorAbortError() {
+    if (typeof DOMException === 'function') {
+        return new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    return err;
+}
+
+function getCachedActorDetail(actorId) {
+    const safeId = normalizeTmdbId(actorId);
+    if (!safeId || !actorDetailCache.has(safeId)) return null;
+    const entry = actorDetailCache.get(safeId);
+    if (!entry || Date.now() - entry.timestamp > ACTOR_DETAIL_CACHE_TTL_MS) {
+        actorDetailCache.delete(safeId);
+        return null;
+    }
+    actorDetailCache.delete(safeId);
+    actorDetailCache.set(safeId, entry);
+    return entry.data;
+}
+
+function setCachedActorDetail(actorId, data) {
+    const safeId = normalizeTmdbId(actorId);
+    if (!safeId || !data || typeof data !== 'object') return;
+    if (actorDetailCache.has(safeId)) {
+        actorDetailCache.delete(safeId);
+    } else if (actorDetailCache.size >= ACTOR_DETAIL_CACHE_MAX_ENTRIES) {
+        const oldestKey = actorDetailCache.keys().next().value;
+        if (oldestKey !== undefined) {
+            actorDetailCache.delete(oldestKey);
+        }
+    }
+    actorDetailCache.set(safeId, { data, timestamp: Date.now() });
+}
+
+async function fetchActorDetailWithCredits(actorId, signal) {
+    const safeId = normalizeTmdbId(actorId);
+    if (!safeId) {
+        const err = new Error('Oyuncu bulunamadı');
+        err.status = 404;
+        throw err;
+    }
+
+    if (signal?.aborted) {
+        throw createActorAbortError();
+    }
+
+    const cached = getCachedActorDetail(safeId);
+    if (cached) {
+        return cached;
+    }
+
+    const fetcher = async fetchSignal => {
+        const combinedRes = await fetch(
+            `${BASE_URL}/person/${safeId}?language=tr-TR&append_to_response=combined_credits`,
+            { signal: fetchSignal }
+        );
+
+        let personData = null;
+        let creditsData = null;
+
+        if (combinedRes.ok) {
+            const combinedPayload = await combinedRes.json();
+            const hasValidName = Boolean(
+                combinedPayload &&
+                typeof combinedPayload.name === 'string' &&
+                combinedPayload.name.trim()
+            );
+
+            if (hasValidName && combinedPayload.combined_credits && typeof combinedPayload.combined_credits === 'object') {
+                personData = combinedPayload;
+                creditsData = combinedPayload.combined_credits;
+            } else if (hasValidName) {
+                personData = combinedPayload;
+                const creditsRes = await fetch(
+                    `${BASE_URL}/person/${safeId}/combined_credits?language=tr-TR`,
+                    { signal: fetchSignal }
+                );
+                if (!creditsRes.ok) {
+                    const err = new Error(`Credits HTTP ${creditsRes.status}`);
+                    err.status = creditsRes.status;
+                    throw err;
+                }
+                creditsData = await creditsRes.json();
+            } else {
+                const [personRes, creditsRes] = await Promise.all([
+                    fetch(`${BASE_URL}/person/${safeId}?language=tr-TR`, { signal: fetchSignal }),
+                    fetch(`${BASE_URL}/person/${safeId}/combined_credits?language=tr-TR`, { signal: fetchSignal })
+                ]);
+                if (!personRes.ok) {
+                    const err = new Error(`Person HTTP ${personRes.status}`);
+                    err.status = personRes.status;
+                    throw err;
+                }
+                if (!creditsRes.ok) {
+                    const err = new Error(`Credits HTTP ${creditsRes.status}`);
+                    err.status = creditsRes.status;
+                    throw err;
+                }
+                [personData, creditsData] = await Promise.all([
+                    personRes.json(),
+                    creditsRes.json()
+                ]);
+                if (!personData || typeof personData.name !== 'string' || !personData.name.trim()) {
+                    const err = new Error('Oyuncu bulunamadı');
+                    err.status = 404;
+                    throw err;
+                }
+            }
+        } else if (combinedRes.status === 404) {
+            const err = new Error('Person HTTP 404');
+            err.status = 404;
+            throw err;
+        } else {
+            const [personRes, creditsRes] = await Promise.all([
+                fetch(`${BASE_URL}/person/${safeId}?language=tr-TR`, { signal: fetchSignal }),
+                fetch(`${BASE_URL}/person/${safeId}/combined_credits?language=tr-TR`, { signal: fetchSignal })
+            ]);
+            if (!personRes.ok) {
+                const err = new Error(`Person HTTP ${personRes.status}`);
+                err.status = personRes.status;
+                throw err;
+            }
+            if (!creditsRes.ok) {
+                const err = new Error(`Credits HTTP ${creditsRes.status}`);
+                err.status = creditsRes.status;
+                throw err;
+            }
+            [personData, creditsData] = await Promise.all([
+                personRes.json(),
+                creditsRes.json()
+            ]);
+            if (!personData || typeof personData.name !== 'string' || !personData.name.trim()) {
+                const err = new Error('Oyuncu bulunamadı');
+                err.status = 404;
+                throw err;
+            }
+        }
+
+        const payload = {
+            personData,
+            creditsData: creditsData && typeof creditsData === 'object' ? creditsData : { cast: [], crew: [] }
+        };
+        setCachedActorDetail(safeId, payload);
+        return payload;
+    };
+
+    if (typeof runWithSharedInflight === 'function') {
+        return runWithSharedInflight(actorDetailInflight, safeId, signal, fetcher);
+    }
+
+    return fetcher(signal);
+}
+
+function getCachedActorMovieRuntime(movieId) {
+    const safeId = normalizeTmdbId(movieId);
+    if (!safeId) return null;
+
+    if (typeof getCachedExtendedMediaDetail === 'function') {
+        const extendedDetail = getCachedExtendedMediaDetail('movie', safeId);
+        const extendedRuntime = Number(extendedDetail?.runtime);
+        if (Number.isFinite(extendedRuntime) && extendedRuntime > 0) {
+            return extendedRuntime;
+        }
+    }
+
+    if (typeof getCachedPlatformMovieRuntime === 'function') {
+        const platformRuntime = getCachedPlatformMovieRuntime(safeId);
+        if (typeof platformRuntime === 'number' && Number.isFinite(platformRuntime) && platformRuntime > 0) {
+            return platformRuntime;
+        }
+    }
+
+    if (typeof getCachedMedia === 'function') {
+        const cachedMedia = getCachedMedia(safeId, 'movie');
+        const mediaRuntime = Number(cachedMedia?.runtime);
+        if (Number.isFinite(mediaRuntime) && mediaRuntime > 0) {
+            return mediaRuntime;
+        }
+    }
+
+    return null;
+}
+
+function matchesActorRuntimeFilter(runtime, runtimeFilter) {
+    const rt = Number(runtime);
+    if (!Number.isFinite(rt) || rt <= 0) return false;
+    if (runtimeFilter == '90') return rt <= 90;
+    if (runtimeFilter == '120') return rt > 90 && rt <= 105;
+    if (runtimeFilter == '150') return rt > 105 && rt <= 135;
+    if (runtimeFilter == '180') return rt > 135;
+    return false;
+}
+
+function matchesActorFlatrateProvider(providerPayload, filterProviderIds, regionStr = 'TR') {
+    const flatRate = providerPayload?.results?.[regionStr]?.flatrate;
+    return Array.isArray(flatRate) && flatRate.some(provider =>
+        filterProviderIds.includes(normalizeTmdbId(provider?.provider_id))
+    );
+}
+
+async function filterActorItemsBounded(
+    items,
+    {
+        concurrency,
+        targetMatchCount,
+        routeContext,
+        requestGeneration,
+        actorId,
+        checkCached,
+        fetchAndEvaluate
+    }
+) {
+    if (!Array.isArray(items) || items.length === 0) return [];
+
+    const maxWorkers = Math.max(1, Math.min(concurrency, items.length));
+    const results = new Array(items.length);
+    let nextIndex = 0;
+    let resolvedPrefixIndex = 0;
+    let confirmedMatches = 0;
+    let stopScanning = false;
+
+    const isStale = () => (
+        requestGeneration !== actorRequestGeneration ||
+        !isRouteContextCurrent(routeContext, 'actor', actorId) ||
+        Boolean(routeContext?.signal?.aborted)
+    );
+
+    const recordResult = (idx, matched) => {
+        results[idx] = Boolean(matched);
+        while (resolvedPrefixIndex < items.length && results[resolvedPrefixIndex] !== undefined) {
+            if (results[resolvedPrefixIndex]) {
+                confirmedMatches += 1;
+            }
+            resolvedPrefixIndex += 1;
+            if (confirmedMatches >= targetMatchCount) {
+                stopScanning = true;
+                break;
+            }
+        }
+    };
+
+    async function worker() {
+        while (!stopScanning && nextIndex < items.length) {
+            if (isStale()) return;
+
+            const idx = nextIndex++;
+            const item = items[idx];
+
+            const cachedOutcome = checkCached(item);
+            if (cachedOutcome && cachedOutcome.hit) {
+                recordResult(idx, cachedOutcome.matched);
+                continue;
+            }
+
+            let matched = false;
+            try {
+                matched = await fetchAndEvaluate(item);
+            } catch (e) {
+                if (e?.name === 'AbortError') {
+                    throw e;
+                }
+                matched = false;
+            }
+
+            if (isStale()) return;
+            recordResult(idx, matched);
+        }
+    }
+
+    await Promise.all(Array.from({ length: maxWorkers }, () => worker()));
+
+    if (isStale()) return null;
+
+    const matchedItems = [];
+    for (let i = 0; i < items.length; i++) {
+        if (results[i]) {
+            matchedItems.push(items[i]);
+            if (matchedItems.length >= targetMatchCount) {
+                break;
+            }
+        }
+    }
+    return matchedItems;
+}
 
 async function renderActor(
     actorId,
@@ -57,10 +346,18 @@ async function renderActor(
         currentPage = 1;
         
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-        document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
         document.getElementById('platform').classList.add('active-tab');
-        const platformLink = document.querySelector('a[onclick*="platform"]');
-        if (platformLink) platformLink.classList.add('active');
+        const platformLink = document.querySelector('.nav-links a[onclick*="platform"]');
+        if (typeof setActiveNavCurrent === 'function') {
+            setActiveNavCurrent(platformLink);
+        } else {
+            document.querySelectorAll('.nav-links a').forEach(link => {
+                const isCurrent = Boolean(platformLink && link === platformLink);
+                link.classList.toggle('active', isCurrent);
+                if (isCurrent) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
+        }
         
         toggleSelectVisibility('providerFilter', true);
         
@@ -107,13 +404,7 @@ async function renderActor(
     try {
         if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
 
-        const personRes = await fetch(`${BASE_URL}/person/${currentActorId}?language=tr-TR`, { signal: routeContext?.signal });
-        if (!personRes.ok) {
-            const err = new Error(`Person HTTP ${personRes.status}`);
-            err.status = personRes.status;
-            throw err;
-        }
-        const personData = await personRes.json();
+        const { personData, creditsData: data } = await fetchActorDetailWithCredits(actorId, routeContext?.signal);
         
         if (requestGeneration !== actorRequestGeneration) return;
         if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
@@ -145,17 +436,6 @@ async function renderActor(
         const filterProviderIds = filterProvId
             ? [filterProvId]
             : isMyPlatformsModeActive() ? getSubscribedProviderIds() : [];
-        
-        const creditsRes = await fetch(`${BASE_URL}/person/${currentActorId}/combined_credits?language=tr-TR`, { signal: routeContext?.signal });
-        if (!creditsRes.ok) {
-            const err = new Error(`Credits HTTP ${creditsRes.status}`);
-            err.status = creditsRes.status;
-            throw err;
-        }
-        let data = await creditsRes.json();
-        
-        if (requestGeneration !== actorRequestGeneration) return;
-        if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
         
         let movies = [];
         if (jobType === 'Director') {
@@ -239,140 +519,6 @@ async function renderActor(
             movies = movies.filter(m => m.vote_average >= ratingFilter);
         }
         
-        const runtimeFilter = document.getElementById('runtimeFilter')?.value || "";
-        let hasRuntimeExcludedTv = false;
-        let runtimeExcludedAllTv = false;
-        if (runtimeFilter !== "") {
-            hasRuntimeExcludedTv = movies.some(m => m.media_type === 'tv');
-            movies = movies.filter(m => m.media_type === "movie");
-            runtimeExcludedAllTv = hasRuntimeExcludedTv && movies.length === 0;
-            
-            const validMovies = [];
-            const maxToCheck = Math.min(movies.length, Math.max(60, currentPage * 40));
-            for (let i = 0; i < maxToCheck; i += 20) {
-                const chunk = movies.slice(i, Math.min(i + 20, maxToCheck));
-                const results =
-                    await Promise.all(
-                        chunk.map(async m => {
-                            try {
-                                const movieId =
-                                    normalizeTmdbId(
-                                        m?.id
-                                    );
-
-                                const movieMediaType =
-                                    normalizeMediaType(
-                                        m?.media_type
-                                    );
-
-                                if (
-                                    !movieId ||
-                                    movieMediaType !==
-                                        'movie'
-                                ) {
-                                    return null;
-                                }
-
-                                const cacheKey =
-                                    `movie:${movieId}`;
-
-                                let rt;
-
-                                if (
-                                    actorRuntimeCache.has(
-                                        cacheKey
-                                    )
-                                ) {
-                                    rt =
-                                        actorRuntimeCache.get(
-                                            cacheKey
-                                        );
-                                } else {
-                                    const res =
-                                        await fetch(
-                                            `${BASE_URL}/movie/${movieId}?language=tr-TR`,
-                                            {
-                                                signal:
-                                                    routeContext
-                                                        ?.signal
-                                            }
-                                        );
-
-                                    const detail =
-                                        await res.json();
-
-                                    const rawRuntime =
-                                        detail?.runtime;
-
-                                    rt =
-                                        typeof rawRuntime ===
-                                            'number' &&
-                                        Number.isFinite(
-                                            rawRuntime
-                                        ) &&
-                                        rawRuntime > 0
-                                            ? rawRuntime
-                                            : 0;
-
-                                    if (res.ok) {
-                                        actorRuntimeCache.set(
-                                            cacheKey,
-                                            rt
-                                        );
-                                    }
-                                }
-
-                                if (
-                                    runtimeFilter == '90' &&
-                                    rt <= 90 &&
-                                    rt > 0
-                                ) {
-                                    return m;
-                                }
-
-                                if (
-                                    runtimeFilter == '120' &&
-                                    rt > 90 &&
-                                    rt <= 105
-                                ) {
-                                    return m;
-                                }
-
-                                if (
-                                    runtimeFilter == '150' &&
-                                    rt > 105 &&
-                                    rt <= 135
-                                ) {
-                                    return m;
-                                }
-
-                                if (
-                                    runtimeFilter == '180' &&
-                                    rt > 135
-                                ) {
-                                    return m;
-                                }
-                            } catch (e) {
-                                if (
-                                    e.name ===
-                                    'AbortError'
-                                ) {
-                                    throw e;
-                                }
-
-                                return null;
-                            }
-
-                            return null;
-                        })
-                    );
-                if (requestGeneration !== actorRequestGeneration) return;
-                validMovies.push(...results.filter(Boolean));
-                if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
-            }
-            movies = validMovies;
-        }
-        
         const sortBy = document.getElementById('sortByFilter') ? document.getElementById('sortByFilter').value : 'popularity.desc';
         if (sortBy === 'order.asc') {
             movies.sort((a, b) => {
@@ -396,48 +542,119 @@ async function renderActor(
         } else {
             movies.sort((a, b) => b.popularity - a.popularity);
         }
-        
+
+        const startIndex = (currentPage - 1) * 20;
+        const endIndex = startIndex + 20;
+        const targetMatchCount = endIndex + 1;
+
+        const runtimeFilter = document.getElementById('runtimeFilter')?.value || "";
+        let hasRuntimeExcludedTv = false;
+        let runtimeExcludedAllTv = false;
+        if (runtimeFilter !== "") {
+            hasRuntimeExcludedTv = movies.some(m => m.media_type === 'tv');
+            movies = movies.filter(m => m.media_type === "movie");
+            runtimeExcludedAllTv = hasRuntimeExcludedTv && movies.length === 0;
+
+            const maxToCheck = Math.min(movies.length, Math.max(60, currentPage * 40));
+            const runtimeCandidates = movies.slice(0, maxToCheck);
+            const runtimeConcurrency = typeof PLATFORM_RUNTIME_CONCURRENCY === 'number'
+                ? PLATFORM_RUNTIME_CONCURRENCY
+                : 5;
+            const runtimeTargetMatches = filterProviderIds.length > 0
+                ? runtimeCandidates.length
+                : targetMatchCount;
+
+            const filteredByRuntime = await filterActorItemsBounded(runtimeCandidates, {
+                concurrency: runtimeConcurrency,
+                targetMatchCount: runtimeTargetMatches,
+                routeContext,
+                requestGeneration,
+                actorId,
+                checkCached: m => {
+                    const movieId = normalizeTmdbId(m?.id);
+                    const movieMediaType = normalizeMediaType(m?.media_type);
+                    if (!movieId || movieMediaType !== 'movie') {
+                        return { hit: true, matched: false };
+                    }
+                    const cachedRt = getCachedActorMovieRuntime(movieId);
+                    if (cachedRt !== null) {
+                        return { hit: true, matched: matchesActorRuntimeFilter(cachedRt, runtimeFilter) };
+                    }
+                    return { hit: false };
+                },
+                fetchAndEvaluate: async m => {
+                    const movieId = normalizeTmdbId(m?.id);
+                    if (!movieId) return false;
+                    const res = await fetch(
+                        `${BASE_URL}/movie/${movieId}?language=tr-TR`,
+                        { signal: routeContext?.signal }
+                    );
+                    if (!res.ok) return false;
+                    const detail = await res.json();
+                    const rawRuntime = Number(detail?.runtime);
+                    const rt = Number.isFinite(rawRuntime) && rawRuntime > 0 ? rawRuntime : 0;
+                    if (rt > 0 && typeof setCachedPlatformMovieRuntime === 'function') {
+                        setCachedPlatformMovieRuntime(movieId, rt);
+                    }
+                    return matchesActorRuntimeFilter(rt, runtimeFilter);
+                }
+            });
+
+            if (filteredByRuntime === null) return;
+            movies = filteredByRuntime;
+        }
+
         if (filterProviderIds.length > 0) {
             const regionStr = 'TR';
-            const validMovies = [];
             const maxToCheck = Math.min(movies.length, Math.max(60, currentPage * 40));
-            for (let i = 0; i < maxToCheck; i += 20) {
-                const chunk = movies.slice(i, Math.min(i + 20, maxToCheck));
-                const results = await Promise.all(chunk.map(async m => {
-                    try {
-                        const mediaType = m.media_type;
-                        const cacheKey = `${mediaType}:${m.id}`;
-                        let data;
-                        if (actorProviderFilterCache.has(cacheKey)) {
-                            data = actorProviderFilterCache.get(cacheKey);
-                        } else {
-                            const res = await fetch(
-                                `${BASE_URL}/${mediaType}/${m.id}/watch/providers`,
-                                { signal: routeContext?.signal }
-                            );
-                            data = await res.json();
-                            if (res.ok) {
-                                actorProviderFilterCache.set(cacheKey, data);
-                            }
-                        }
-                        const flatRate = data?.results?.[regionStr]?.flatrate;
-                        if (Array.isArray(flatRate) && flatRate.some(provider =>
-                            filterProviderIds.includes(normalizeTmdbId(provider?.provider_id))
-                        )) return m;
-                    } catch (e) { if (e.name === 'AbortError') throw e; return null; }
-                    return null;
-                }));
-                if (requestGeneration !== actorRequestGeneration) return;
-                validMovies.push(...results.filter(Boolean));
-                if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
-            }
-            movies = validMovies;
+            const providerCandidates = movies.slice(0, maxToCheck);
+            const providerConcurrency = typeof PROVIDER_MAX_CONCURRENT_REQUESTS === 'number'
+                ? PROVIDER_MAX_CONCURRENT_REQUESTS
+                : 6;
+
+            const filteredByProvider = await filterActorItemsBounded(providerCandidates, {
+                concurrency: providerConcurrency,
+                targetMatchCount,
+                routeContext,
+                requestGeneration,
+                actorId,
+                checkCached: m => {
+                    const safeId = normalizeTmdbId(m?.id);
+                    const safeType = normalizeMediaType(m?.media_type);
+                    if (!safeId || !safeType) {
+                        return { hit: true, matched: false };
+                    }
+                    const cacheKey = `${safeType}:${safeId}`;
+                    const cachedData = typeof getCachedProviderData === 'function'
+                        ? getCachedProviderData(cacheKey)
+                        : null;
+                    if (cachedData !== null) {
+                        return {
+                            hit: true,
+                            matched: matchesActorFlatrateProvider(cachedData, filterProviderIds, regionStr)
+                        };
+                    }
+                    return { hit: false };
+                },
+                fetchAndEvaluate: async m => {
+                    const safeId = normalizeTmdbId(m?.id);
+                    const safeType = normalizeMediaType(m?.media_type);
+                    if (!safeId || !safeType) return false;
+                    const cacheKey = `${safeType}:${safeId}`;
+                    const requestUrl = `${BASE_URL}/${safeType}/${safeId}/watch/providers`;
+                    const providerData = typeof enqueueProviderFetch === 'function'
+                        ? await enqueueProviderFetch(cacheKey, requestUrl, [], routeContext)
+                        : await fetch(requestUrl, { signal: routeContext?.signal }).then(res => (res.ok ? res.json() : null));
+                    return matchesActorFlatrateProvider(providerData, filterProviderIds, regionStr);
+                }
+            });
+
+            if (filteredByProvider === null) return;
+            movies = filteredByProvider;
         }
         
         if (requestGeneration !== actorRequestGeneration) return;
         if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
-        const startIndex = (currentPage - 1) * 20;
-        const endIndex = startIndex + 20;
         const pagedMovies = movies.slice(startIndex, endIndex);
         
         const container = document.getElementById('search-results');
@@ -673,6 +890,18 @@ async function renderActor(
     favoriteButton.title =
         favText;
 
+    favoriteButton.setAttribute(
+        'aria-label',
+        favText
+    );
+
+    if (typeof syncPressedState === 'function') {
+        syncPressedState(favoriteButton, isFav);
+    } else {
+        favoriteButton.classList.toggle('active', isFav);
+        favoriteButton.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+    }
+
     favoriteButton.style.cssText =
         'position:relative;' +
         'z-index:10;' +
@@ -695,6 +924,11 @@ async function renderActor(
 
     heartIcon.className =
         'fas fa-heart';
+
+    heartIcon.setAttribute(
+        'aria-hidden',
+        'true'
+    );
 
     heartIcon.style.fontSize =
         '1.2rem';
@@ -1420,15 +1654,26 @@ function toggleActorFavorite(
                 'inactive'
             );
 
+            if (typeof syncPressedState === 'function') {
+                syncPressedState(btnElem, false);
+            } else {
+                btnElem.setAttribute('aria-pressed', 'false');
+            }
+
             btnElem.title =
                 'Favorilere Ekle';
+
+            btnElem.setAttribute(
+                'aria-label',
+                'Favorilere Ekle'
+            );
 
             if (
                 btnElem.id ===
                 'modal-actor-fav-btn'
             ) {
                 btnElem.innerHTML =
-                    '<i class="fas fa-heart" style="font-size:1.2rem;"></i>';
+                    '<i class="fas fa-heart" aria-hidden="true" style="font-size:1.2rem;"></i>';
             }
         }
     } else {
@@ -1446,19 +1691,27 @@ function toggleActorFavorite(
                 'inactive'
             );
 
-            btnElem.classList.add(
-                'active'
-            );
+            if (typeof syncPressedState === 'function') {
+                syncPressedState(btnElem, true);
+            } else {
+                btnElem.classList.add('active');
+                btnElem.setAttribute('aria-pressed', 'true');
+            }
 
             btnElem.title =
                 'Favorilerden Çıkar';
+
+            btnElem.setAttribute(
+                'aria-label',
+                'Favorilerden Çıkar'
+            );
 
             if (
                 btnElem.id ===
                 'modal-actor-fav-btn'
             ) {
                 btnElem.innerHTML =
-                    '<i class="fas fa-heart" style="font-size:1.2rem;"></i>';
+                    '<i class="fas fa-heart" aria-hidden="true" style="font-size:1.2rem;"></i>';
             }
         }
     }
@@ -1467,6 +1720,14 @@ function toggleActorFavorite(
         'favoriteActors',
         JSON.stringify(favs)
     );
+
+    if (typeof announceA11y === 'function') {
+        announceA11y(
+            isAlreadyFavorite
+                ? `${safeActorName} favori oyunculardan çıkarıldı.`
+                : `${safeActorName} favori oyunculara eklendi.`
+        );
+    }
 
     const profile =
         document.getElementById(
@@ -1479,7 +1740,11 @@ function toggleActorFavorite(
             'active-tab'
         )
     ) {
-        loadProfile();
+        if (typeof renderFavoriteActorsSection === 'function') {
+            renderFavoriteActorsSection();
+        } else if (typeof loadProfile === 'function') {
+            loadProfile();
+        }
     }
 }
 
@@ -2055,6 +2320,9 @@ async function findCommonMovies() {
                     null,
                     'no-provider'
                 );
+                if (typeof announceA11y === 'function') {
+                    announceA11y(`${actor1} bulunamadı.`);
+                }
                 return;
             }
 
@@ -2082,6 +2350,9 @@ async function findCommonMovies() {
                     null,
                     'no-provider'
                 );
+                if (typeof announceA11y === 'function') {
+                    announceA11y(`${actor2} bulunamadı.`);
+                }
                 return;
             }
 
@@ -2103,6 +2374,9 @@ async function findCommonMovies() {
                 null,
                 'no-provider'
             );
+            if (typeof announceA11y === 'function') {
+                announceA11y('Geçersiz oyuncu bilgisi.');
+            }
             return;
         }
 
@@ -2144,6 +2418,13 @@ async function findCommonMovies() {
             }
         });
         makeScrollable(grid);
+        if (typeof announceA11y === 'function') {
+            announceA11y(
+                commonResults.length === 0
+                    ? 'Ortak yapım bulunamadı.'
+                    : `${commonResults.length} ortak yapım bulundu.`
+            );
+        }
 
     } catch (e) {
         renderSafeError(
@@ -2152,5 +2433,8 @@ async function findCommonMovies() {
             e,
             'no-provider'
         );
+        if (typeof announceA11y === 'function') {
+            announceA11y('Ortak filmler aranırken bir sorun oluştu. Lütfen tekrar deneyin.');
+        }
     }
 }
