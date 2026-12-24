@@ -773,6 +773,15 @@ test('Puppeteer sync flow, CSP, one-time behavior, Escape, and mobile light them
         await page.waitForFunction(() =>
             document.getElementById('profile-sync-status')?.dataset.state === 'error'
         );
+        const rejectedAria = await page.evaluate(() => {
+            const input = document.getElementById('profile-sync-code-input');
+            return {
+                invalid: input?.getAttribute('aria-invalid'),
+                describedBy: input?.getAttribute('aria-describedby')
+            };
+        });
+        assert.equal(rejectedAria.invalid, 'true', 'Rejected sync code must set aria-invalid="true"');
+        assert.equal(rejectedAria.describedBy, 'profile-sync-status', 'Rejected sync code must link #profile-sync-status via aria-describedby');
         assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('watchlist'))))[0].id, 8101);
 
         await page.click('#profile-sync-create-btn');
@@ -793,6 +802,15 @@ test('Puppeteer sync flow, CSP, one-time behavior, Escape, and mobile light them
         await page.select('#profile-sync-mode', 'merge');
         await page.click('#profile-sync-redeem-btn');
         await page.waitForFunction(() => document.getElementById('profile-sync-status')?.dataset.state === 'success');
+        const successAria = await page.evaluate(() => {
+            const input = document.getElementById('profile-sync-code-input');
+            return {
+                invalid: input?.getAttribute('aria-invalid'),
+                describedBy: input?.getAttribute('aria-describedby')
+            };
+        });
+        assert.equal(successAria.invalid, null, 'Successful sync code redemption must clear aria-invalid');
+        assert.equal(successAria.describedBy, null, 'Successful sync code redemption must clear aria-describedby');
 
         await page.evaluate(() => closeProfileSyncModal(null, true));
         assert.equal(await page.evaluate(() => profileSyncCountdownTimer), null);
