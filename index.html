@@ -527,7 +527,7 @@
                         </details>
                     </div>
                     <div class="profile-data-bar-actions">
-                        <input type="file" id="external-import-file" class="sr-only" accept=".csv,.zip,text/csv,application/zip,application/x-zip-compressed" multiple>
+                        <input type="file" id="external-import-file" hidden aria-label="IMDb veya Letterboxd içe aktarma dosyası seç" accept=".csv,.zip,text/csv,application/zip,application/x-zip-compressed" multiple>
                         <button type="button" id="external-import-btn" class="profile-backup-btn">
                             <i class="fas fa-upload" aria-hidden="true"></i> IMDb / Letterboxd İçe Aktar
                         </button>
@@ -543,7 +543,7 @@
                                 </select>
                                 <span id="profile-backup-mode-help" class="sr-only">Birleştir mevcut kayıtları korur ve eksik kayıtları, dizi ilerlemelerini, abonelikleri ve seçkileri ekler. Yerine koy seçeneği yedekteki verileri bu cihazdaki FilmimNerede verilerinin yerine yazar.</span>
                             </div>
-                            <input type="file" id="profile-import-file" class="sr-only" accept=".json,application/json">
+                            <input type="file" id="profile-import-file" hidden aria-label="Profil yedek dosyası seç" accept=".json,application/json">
                             <button type="button" id="profile-import-btn" class="profile-backup-btn secondary">
                                 <i class="fas fa-file-import" aria-hidden="true"></i> Yedeği Geri Yükle
                             </button>
@@ -1077,7 +1077,7 @@
             <div id="external-import-progress-section" class="external-import-progress-section">
                 <p id="external-import-progress-label" class="external-import-progress-label" aria-live="polite">Hazırlanıyor…</p>
                 <div class="external-import-progress-track">
-                    <div id="external-import-progress-bar" class="external-import-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+                    <div id="external-import-progress-bar" class="external-import-progress-bar" role="progressbar" aria-labelledby="external-import-progress-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
                 </div>
                 <p id="external-import-rate-note" class="external-import-rate-note" role="status" aria-live="polite" hidden></p>
                 <div class="external-import-progress-actions">
