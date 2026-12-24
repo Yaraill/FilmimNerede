@@ -1,5 +1,6 @@
 const dns = require('dns');
 const https = require('https');
+const zlib = require('zlib');
 const { lookupImdbRating, _resetIndexCache, _setIndexPathForTests, _setIndexBufferForTests } = require('./lib/imdb-ratings-index');
 
 const TMDB_API_HOST = 'api.themoviedb.org';
@@ -7,6 +8,8 @@ const TMDB_IMAGE_HOST = 'image.tmdb.org';
 const TMDB_TIMEOUT_MS = 9500;
 const DOH_TIMEOUT_MS = 4000;
 const DOH_CACHE_TTL_MS = 5 * 60 * 1000;
+const DNS_LOOKUP_TIMEOUT_MS = 1500;
+const DNS_DECISION_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_IMAGE_PATH_PATTERN =
@@ -31,6 +34,9 @@ const IPV4_PATTERN =
     /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
 const dohIpCache = new Map();
+const dohInFlight = new Map();
+const dnsDecisionCache = new Map();
+const dnsDecisionInFlight = new Map();
 
 // İstek sınırı tek bir fonksiyon örneğinde geçerli olan en iyi çaba korumasıdır.
 const MAX_RATE_LIMIT_CLIENTS = 5000;
@@ -290,67 +296,179 @@ async function resolveUpstreamIpViaDoh(hostname, fetchImpl = globalThis.fetch) {
         return cached.ip;
     }
 
+    const existingInFlight = dohInFlight.get(hostname);
+    if (existingInFlight) {
+        return existingInFlight;
+    }
+
     const dohProviders = [
         `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=A`,
         `https://dns.google/resolve?name=${encodeURIComponent(hostname)}&type=A`
     ];
 
-    for (const dohUrl of dohProviders) {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), DOH_TIMEOUT_MS);
+    const resolvePromise = (async () => {
+        const controllers = dohProviders.map(() => new AbortController());
+        const timeoutIds = new Array(dohProviders.length).fill(null);
 
-        try {
-            const res = await fetchImpl(dohUrl, {
-                method: 'GET',
-                headers: { Accept: 'application/dns-json' },
-                signal: controller.signal
-            });
-
-            if (!res || !res.ok) {
-                continue;
+        const clearProviderTimer = index => {
+            if (timeoutIds[index] !== null) {
+                clearTimeout(timeoutIds[index]);
+                timeoutIds[index] = null;
             }
+        };
 
-            const payload = await res.json();
-            const answers = Array.isArray(payload?.Answer) ? payload.Answer : [];
-            const record = answers.find(entry => entry && entry.type === 1 && isValidPublicIpv4(entry.data));
+        const providerPromises = dohProviders.map(async (dohUrl, index) => {
+            const controller = controllers[index];
+            timeoutIds[index] = setTimeout(() => controller.abort(), DOH_TIMEOUT_MS);
 
-            if (record) {
+            try {
+                const res = await fetchImpl(dohUrl, {
+                    method: 'GET',
+                    headers: { Accept: 'application/dns-json' },
+                    signal: controller.signal
+                });
+
+                if (!res || !res.ok) {
+                    throw new Error(`DoH provider request failed (${res?.status || 'no-response'})`);
+                }
+
+                const payload = await res.json();
+                const answers = Array.isArray(payload?.Answer) ? payload.Answer : [];
+                const record = answers.find(entry => entry && entry.type === 1 && isValidPublicIpv4(entry.data));
+
+                if (!record) {
+                    throw new Error('DoH provider returned no valid public IPv4 answer');
+                }
+
                 const ttlSeconds = Number.isFinite(Number(record.TTL))
                     ? Math.max(30, Math.min(300, Number(record.TTL)))
                     : 60;
-                const resolvedIp = record.data.trim();
-                dohIpCache.set(hostname, {
-                    ip: resolvedIp,
-                    expiresAt: Date.now() + ttlSeconds * 1000
-                });
-                return resolvedIp;
+                return {
+                    ip: record.data.trim(),
+                    ttlSeconds,
+                    winnerIndex: index
+                };
+            } finally {
+                clearProviderTimer(index);
             }
+        });
+
+        try {
+            const winner = await Promise.any(providerPromises);
+            controllers.forEach((ctrl, index) => {
+                clearProviderTimer(index);
+                if (index !== winner.winnerIndex) {
+                    ctrl.abort();
+                }
+            });
+            if (dohInFlight.get(hostname) === resolvePromise) {
+                dohIpCache.set(hostname, {
+                    ip: winner.ip,
+                    expiresAt: Date.now() + winner.ttlSeconds * 1000
+                });
+            }
+            return winner.ip;
         } catch (_) {
-            // Sonraki DoH sağlayıcısını dene.
-        } finally {
-            clearTimeout(timeoutId);
+            controllers.forEach((_, index) => clearProviderTimer(index));
+            return null;
         }
+    })().finally(() => {
+        if (dohInFlight.get(hostname) === resolvePromise) {
+            dohInFlight.delete(hostname);
+        }
+    });
+
+    dohInFlight.set(hostname, resolvePromise);
+    return resolvePromise;
+}
+
+async function shouldUseDohFallback(hostname, lookupImpl = dns.promises.lookup, timeoutMs = DNS_LOOKUP_TIMEOUT_MS) {
+    const cached = dnsDecisionCache.get(hostname);
+    if (cached && cached.expiresAt > Date.now()) {
+        return cached.useDoh;
     }
 
+    const existingInFlight = dnsDecisionInFlight.get(hostname);
+    if (existingInFlight) {
+        return existingInFlight;
+    }
+
+    const effectiveTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : DNS_LOOKUP_TIMEOUT_MS;
+
+    const lookupPromise = (async () => {
+        let timeoutId = null;
+        let useDoh = true;
+        try {
+            const timeoutPromise = new Promise((_, reject) => {
+                timeoutId = setTimeout(() => {
+                    reject(new Error('DNS lookup timed out'));
+                }, effectiveTimeoutMs);
+            });
+            const entries = await Promise.race([
+                Promise.resolve().then(() => lookupImpl(hostname, { all: true })),
+                timeoutPromise
+            ]);
+            if (!Array.isArray(entries) || entries.length === 0) {
+                useDoh = true;
+            } else {
+                useDoh = !entries.some(entry => entry && !isSinkholeIp(entry.address));
+            }
+        } catch (_) {
+            useDoh = true;
+        } finally {
+            if (timeoutId !== null) {
+                clearTimeout(timeoutId);
+            }
+        }
+
+        if (dnsDecisionInFlight.get(hostname) === lookupPromise) {
+            dnsDecisionCache.set(hostname, {
+                useDoh,
+                expiresAt: Date.now() + DNS_DECISION_CACHE_TTL_MS
+            });
+        }
+        return useDoh;
+    })().finally(() => {
+        if (dnsDecisionInFlight.get(hostname) === lookupPromise) {
+            dnsDecisionInFlight.delete(hostname);
+        }
+    });
+
+    dnsDecisionInFlight.set(hostname, lookupPromise);
+    return lookupPromise;
+}
+
+function createDecompressStream(contentEncoding) {
+    const normalized = String(contentEncoding || '').trim().toLowerCase();
+    if (normalized === 'gzip' || normalized === 'x-gzip') {
+        return zlib.createGunzip();
+    }
+    if (normalized === 'br') {
+        return zlib.createBrotliDecompress();
+    }
+    if (normalized === 'deflate') {
+        return zlib.createInflate();
+    }
     return null;
 }
 
-async function shouldUseDohFallback(hostname, lookupImpl = dns.promises.lookup) {
-    try {
-        const entries = await lookupImpl(hostname, { all: true });
-        if (!Array.isArray(entries) || entries.length === 0) {
-            return true;
-        }
-        return !entries.some(entry => entry && !isSinkholeIp(entry.address));
-    } catch (_) {
-        return true;
-    }
-}
-
-function requestViaResolvedIp(ipAddress, targetHost, upstreamPath, acceptHeader, maxBytes, timeoutMs) {
+function requestViaResolvedIp(
+    ipAddress,
+    targetHost,
+    upstreamPath,
+    acceptHeader,
+    maxBytes,
+    timeoutMs,
+    requestImpl = https.request
+) {
     return new Promise((resolve, reject) => {
         let settled = false;
         let timerId = null;
+        let activeRes = null;
+        let activeDecompress = null;
+        const isImageRequest = typeof acceptHeader === 'string' && acceptHeader.trim().toLowerCase().startsWith('image/');
 
         const done = (fn, value) => {
             if (settled) return;
@@ -362,7 +480,7 @@ function requestViaResolvedIp(ipAddress, targetHost, upstreamPath, acceptHeader,
             fn(value);
         };
 
-        const req = https.request(
+        const req = requestImpl(
             {
                 hostname: ipAddress,
                 port: 443,
@@ -372,37 +490,65 @@ function requestViaResolvedIp(ipAddress, targetHost, upstreamPath, acceptHeader,
                 headers: {
                     Host: targetHost,
                     Accept: acceptHeader,
-                    'Accept-Encoding': 'identity'
+                    'Accept-Encoding': isImageRequest ? 'identity' : 'gzip, deflate, br'
                 }
             },
             res => {
+                activeRes = res;
+                const decompressStream = createDecompressStream(res.headers?.['content-encoding']);
+                activeDecompress = decompressStream;
+                const stream = decompressStream || res;
                 const chunks = [];
                 let totalBytes = 0;
 
-                res.on('data', chunk => {
+                const abortStreams = err => {
+                    if (decompressStream && !decompressStream.destroyed) {
+                        decompressStream.destroy();
+                    }
+                    if (!res.destroyed) {
+                        res.destroy();
+                    }
+                    if (!req.destroyed) {
+                        req.destroy(err);
+                    }
+                    done(reject, err);
+                };
+
+                stream.on('data', chunk => {
+                    if (settled) return;
                     totalBytes += chunk.length;
                     if (totalBytes > maxBytes) {
-                        req.destroy(new Error('Upstream response size limit exceeded'));
+                        abortStreams(new Error('Upstream response size limit exceeded'));
                         return;
                     }
                     chunks.push(chunk);
                 });
 
-                res.on('end', () => {
+                stream.on('end', () => {
                     done(resolve, {
                         statusCode: res.statusCode || 502,
-                        contentType: String(res.headers['content-type'] || ''),
+                        contentType: String(res.headers?.['content-type'] || ''),
                         bodyBuffer: Buffer.concat(chunks)
                     });
                 });
 
-                res.on('error', err => done(reject, err));
+                stream.on('error', err => abortStreams(err));
+                if (decompressStream) {
+                    res.on('error', err => abortStreams(err));
+                    res.pipe(decompressStream);
+                }
             }
         );
 
         timerId = setTimeout(() => {
             const timeoutErr = new Error('TMDB upstream request timed out');
             timeoutErr.name = 'AbortError';
+            if (activeDecompress && !activeDecompress.destroyed) {
+                activeDecompress.destroy();
+            }
+            if (activeRes && !activeRes.destroyed) {
+                activeRes.destroy();
+            }
             req.destroy(timeoutErr);
         }, timeoutMs);
 
@@ -445,6 +591,10 @@ async function fetchUpstreamWithFallback(targetSpec, options = {}) {
         } catch (error) {
             if (error?.name === 'AbortError') {
                 throw error;
+            }
+            const cachedDecision = dnsDecisionCache.get(targetSpec.host);
+            if (cachedDecision && cachedDecision.useDoh === false) {
+                dnsDecisionCache.delete(targetSpec.host);
             }
             // Standart bağlantı başarısızsa DoH IP fallback dene.
         } finally {
@@ -607,10 +757,16 @@ module.exports = {
     isValidPublicIpv4,
     resolveUpstreamIpViaDoh,
     shouldUseDohFallback,
+    requestViaResolvedIp,
     enrichDetailBodyWithImdbRating,
     _resetIndexCache,
     _setIndexPathForTests,
     _setIndexBufferForTests,
     _resetRateLimit,
-    _resetDohCache: () => dohIpCache.clear()
+    _resetDohCache: () => {
+        dohIpCache.clear();
+        dohInFlight.clear();
+        dnsDecisionCache.clear();
+        dnsDecisionInFlight.clear();
+    }
 };
