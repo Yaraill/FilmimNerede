@@ -1479,7 +1479,11 @@ function toggleActorFavorite(
             'active-tab'
         )
     ) {
-        loadProfile();
+        if (typeof renderFavoriteActorsSection === 'function') {
+            renderFavoriteActorsSection();
+        } else if (typeof loadProfile === 'function') {
+            loadProfile();
+        }
     }
 }
 
