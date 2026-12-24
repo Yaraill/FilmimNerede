@@ -245,7 +245,7 @@
 
   <!-- IMAX Salonları -->
   <style>
-    .pin-glow { animation: pulse 2s ease-in-out infinite; }
+    .pin-glow { animation: pulse 2s ease-in-out 2; }
     .turkey-svg path:hover {
       fill: #3a3a52;
       transition: fill 0.2s ease;
@@ -253,6 +253,11 @@
     @keyframes pulse {
       0%, 100% { opacity: 0.6; }
       50% { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pin-glow {
+        animation: none;
+      }
     }
   </style>
   <g class="imax-pins">

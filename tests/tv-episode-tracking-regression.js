@@ -331,9 +331,8 @@ async function run() {
         await page.evaluate(() => toggleEpisodeWatched(1396, 2, 1));
         assert.equal(await page.$eval('#profile-watch-time', value => value.textContent), '50d');
 
-        await page.evaluate(() => navigate('home'));
-        await page.waitForSelector(TOP10_CARD + ' .card-tv-progress');
         await page.evaluate(() => navigate('platform'));
+        await page.waitForSelector(TOP10_CARD + ' .card-tv-progress', { visible: true });
         await assertPosterOverlay(page, TOP10_CARD, UNTRACKED_TOP10_CARD, '.top10-poster', 'top10');
         await assertPosterOverlay(page, PLATFORM_CARD, UNTRACKED_PLATFORM_CARD, '.movie-poster-wrap', 'card');
         for (const card of [PLATFORM_CARD, TOP10_CARD]) {

@@ -679,6 +679,8 @@ async function runBrowserTests() {
         ]);
         fs.writeFileSync(lbZipPath, lbZipBuffer);
 
+        // This section dispatches synthetic mouse events; keep the real pointer off the preview so it adds none of its own
+        await page.mouse.move(0, 0);
         await (await page.$('#external-import-file')).uploadFile(lbZipPath);
         await page.waitForSelector('#external-import-modal.active #external-import-preview-section:not([hidden])', { timeout: 10000 });
 
@@ -692,15 +694,100 @@ async function runBrowserTests() {
         const previewState = await page.evaluate(() => {
             const box = document.getElementById('external-import-poster-preview');
             const img = box?.querySelector('img');
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
             return {
                 hidden: box?.hidden,
+                role: box?.getAttribute('role'),
+                ariaHidden: box?.getAttribute('aria-hidden'),
+                pointerEvents: box ? getComputedStyle(box).pointerEvents : '',
+                describedBy: radio?.getAttribute('aria-describedby'),
                 src: img?.getAttribute('src') || '',
                 text: box?.textContent || ''
             };
         });
         assert.equal(previewState.hidden, false, 'Belirsiz aday hover edilince büyük afiş kutusu açılmalı');
+        assert.equal(previewState.role, 'tooltip', 'Büyük afiş önizlemesi role="tooltip" semantiğine sahip olmalı');
+        assert.equal(previewState.ariaHidden, null, 'Büyük afiş önizlemesinde aria-hidden="true" olmamalı');
+        assert.equal(previewState.pointerEvents, 'auto', 'Büyük afiş önizlemesi üzerine fare ile gelinebilir olmalı (pointer-events: auto)');
+        assert.equal(previewState.describedBy, 'external-import-poster-preview', 'Aktif aday radyo girişi aria-describedby ile önizlemeye bağlanmalı');
         assert.match(previewState.src, /w342/, 'Büyütülen afiş w342 yüksek çözünürlüklü olmalı');
         assert.match(previewState.text, /Suspiria/i);
+
+        // Hover persistence: leaving candidate label and entering poster preview within close delay must keep preview open
+        await page.evaluate(async () => {
+            const label = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip)');
+            if (label) {
+                label.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+            }
+            await new Promise(resolve => setTimeout(resolve, 50));
+            const box = document.getElementById('external-import-poster-preview');
+            if (box) {
+                box.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+            }
+        });
+        await new Promise(resolve => setTimeout(resolve, 220));
+        const hoveredPreviewState = await page.evaluate(() => {
+            const box = document.getElementById('external-import-poster-preview');
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
+            return {
+                hidden: box?.hidden,
+                describedBy: radio?.getAttribute('aria-describedby')
+            };
+        });
+        assert.equal(hoveredPreviewState.hidden, false, 'Fare önizleme kutusunun üzerine geçtiğinde kutu kapanmamalı');
+        assert.equal(hoveredPreviewState.describedBy, 'external-import-poster-preview', 'Önizleme açıkken aria-describedby korunmalı');
+
+        // Leaving poster preview hides it after the close delay and clears aria-describedby
+        await page.evaluate(() => {
+            const box = document.getElementById('external-import-poster-preview');
+            if (box) {
+                box.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+            }
+        });
+        await page.waitForFunction(() => document.getElementById('external-import-poster-preview').hidden, { timeout: 5000 });
+        const afterPreviewLeave = await page.evaluate(() => {
+            const box = document.getElementById('external-import-poster-preview');
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
+            return {
+                hidden: box?.hidden,
+                describedBy: radio?.getAttribute('aria-describedby')
+            };
+        });
+        assert.equal(afterPreviewLeave.hidden, true, 'Önizleme kutusundan çıkınca gecikme sonrası kapanmalı');
+        assert.equal(afterPreviewLeave.describedBy, null, 'Önizleme kapanınca aria-describedby temizlenmeli');
+
+        // Focus trigger + first Escape dismisses only the preview while keeping focus on radio and modal open
+        await page.evaluate(() => {
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
+            if (radio) radio.focus();
+        });
+        const focusedPreviewState = await page.evaluate(() => {
+            const box = document.getElementById('external-import-poster-preview');
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
+            return {
+                hidden: box?.hidden,
+                describedBy: radio?.getAttribute('aria-describedby')
+            };
+        });
+        assert.equal(focusedPreviewState.hidden, false, 'Aday radyo odaklanınca önizleme açılmalı');
+        assert.equal(focusedPreviewState.describedBy, 'external-import-poster-preview', 'Odaklanan aday radyo aria-describedby ile bağlanmalı');
+
+        await page.keyboard.press('Escape');
+        const afterFirstEscape = await page.evaluate(() => {
+            const box = document.getElementById('external-import-poster-preview');
+            const modal = document.getElementById('external-import-modal');
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
+            return {
+                previewHidden: box?.hidden,
+                modalActive: modal?.classList.contains('active'),
+                describedBy: radio?.getAttribute('aria-describedby'),
+                focusKeptOnRadio: document.activeElement === radio
+            };
+        });
+        assert.equal(afterFirstEscape.previewHidden, true, 'İlk Escape yalnızca afiş önizlemesini kapatmalı');
+        assert.equal(afterFirstEscape.modalActive, true, 'İlk Escape içe aktarma modalını kapatmamalı');
+        assert.equal(afterFirstEscape.describedBy, null, 'Escape ile önizleme kapanınca aria-describedby temizlenmeli');
+        assert.equal(afterFirstEscape.focusKeptOnRadio, true, 'İlk Escape sonrası odak aday radyo girişinde kalmalı');
 
         await page.evaluate(() => {
             const target = document.querySelector('#external-import-ambiguous-list input[type="radio"][value="movie:399360"]');
@@ -767,6 +854,33 @@ async function runBrowserTests() {
         }));
         assert.equal(modalAria.inert, true);
         assert.equal(modalAria.hidden, 'true');
+
+        // Two-step Escape order: first Escape closes open poster preview, second Escape closes modal
+        await (await page.$('#external-import-file')).uploadFile(lbZipPath);
+        await page.waitForSelector('#external-import-modal.active #external-import-preview-section:not([hidden])', { timeout: 10000 });
+        // The pointer rests on the option: hiding the preview must not re-open it through a synthetic mouseenter
+        await page.hover('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip)');
+        await page.waitForSelector('#external-import-poster-preview:not([hidden])', { timeout: 5000 });
+        await page.evaluate(() => {
+            const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
+            if (radio) radio.focus();
+        });
+        await page.keyboard.press('Escape');
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const midEscapeState = await page.evaluate(() => ({
+            previewHidden: document.getElementById('external-import-poster-preview')?.hidden,
+            modalActive: document.getElementById('external-import-modal')?.classList.contains('active')
+        }));
+        assert.equal(midEscapeState.previewHidden, true, 'İlk Escape önizlemeyi gizlemeli');
+        assert.equal(midEscapeState.modalActive, true, 'İlk Escape sonrası modal açık kalmalı');
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#external-import-modal.active', { hidden: true, timeout: 5000 });
+        const modalAriaAfterSecondEscape = await page.$eval('#external-import-modal', el => ({
+            inert: el.inert,
+            hidden: el.getAttribute('aria-hidden')
+        }));
+        assert.equal(modalAriaAfterSecondEscape.inert, true);
+        assert.equal(modalAriaAfterSecondEscape.hidden, 'true');
 
         // 3) Profile toolbar: 28-item pagination, search, media filter, sort & inactive tab defer
         await page.setViewport({ width: 1280, height: 900 });

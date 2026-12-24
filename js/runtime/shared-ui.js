@@ -488,6 +488,16 @@ function createTvProgressBar(value, max, label) {
     return progress;
 }
 
+function buildCardUserRatingHtml(userRating) {
+    if (userRating === null) return '';
+    const label = escapeAttr(`Puanınız: ${userRating}/10`);
+    return `
+            <div class="card-user-rating" title="${label}" aria-label="${label}">
+                <i class="fas fa-star" aria-hidden="true"></i> ${escapeHtml(userRating)}/10
+            </div>
+        `;
+}
+
 function buildCardTvProgressHtml(tvId, progress, variant = 'card') {
     const summary = formatTvProgressSummary(progress);
     if (!normalizeTmdbId(tvId) || !summary.watchedCount) return '';
@@ -791,7 +801,6 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         </a>
     ` : '';
 
-    let userRatingBadgeHtml = '';
     const savedRatings =
         renderOptions?.savedRatings ||
         getMovieRatingsSnapshot();
@@ -799,13 +808,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         ? getUserRatingForMedia(savedRatings, itemId, normalizedMediaType)
         : null;
 
-    if (userRating !== null) {
-        userRatingBadgeHtml = `
-            <div class="card-user-rating" title="Puanınız: ${userRating}/10" aria-label="Puanınız: ${userRating}/10">
-                <i class="fas fa-star" aria-hidden="true"></i> ${userRating}/10
-            </div>
-        `;
-    }
+    const userRatingBadgeHtml = buildCardUserRatingHtml(userRating);
 
     let tvProgressSlot = '';
     if (normalizedMediaType === 'tv') {
@@ -882,7 +885,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
                             type="button"
                             class="action-btn btn-trailer"
                             onclick="openTrailer(${itemId}, '${normalizedMediaType}')"
-                            aria-label="${escapeHtml(title)} fragmanını izle"
+                            aria-label="${escapeAttr(buildContextualAriaLabel('Fragman', title))}"
                         >
                             <i class="fas fa-play" aria-hidden="true"></i>
                             Fragman
@@ -1370,18 +1373,165 @@ function prefersReducedMotion() {
 }
 window.prefersReducedMotion = prefersReducedMotion;
 
+function setActiveNavCurrent(activeLink) {
+    document.querySelectorAll('.nav-links a').forEach(link => {
+        const isCurrent = Boolean(activeLink && link === activeLink);
+        link.classList.toggle('active', isCurrent);
+        if (isCurrent) {
+            link.setAttribute('aria-current', 'page');
+        } else {
+            link.removeAttribute('aria-current');
+        }
+    });
+}
+window.setActiveNavCurrent = setActiveNavCurrent;
+
+function syncPressedState(button, isPressed) {
+    if (!button) return;
+    const pressed = Boolean(isPressed);
+    button.classList.toggle('active', pressed);
+    button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+}
+window.syncPressedState = syncPressedState;
+
 let announceA11yTimer = null;
 function announceA11y(message) {
     const liveRegion = document.getElementById('a11y-live-region');
-    if (liveRegion && message) {
+    const text = message == null ? '' : String(message).trim();
+    if (liveRegion && text) {
         if (announceA11yTimer) clearTimeout(announceA11yTimer);
+        liveRegion.textContent = '';
         announceA11yTimer = setTimeout(() => {
-            liveRegion.textContent = String(message);
+            announceA11yTimer = null;
+            liveRegion.textContent = text;
         }, 100);
     }
 }
 window.announceA11y = announceA11y;
 window.announceToScreenReader = announceA11y;
+
+const FormValidationAria = {
+    _normalizeElements(inputs) {
+        if (!inputs) return [];
+        const list = Array.isArray(inputs) ? inputs : [inputs];
+        return list
+            .map(item => (typeof item === 'string' && typeof document !== 'undefined'
+                ? document.getElementById(item)
+                : item))
+            .filter(el => el && typeof el.getAttribute === 'function' && typeof el.setAttribute === 'function');
+    },
+
+    _resolveMessageEl(messageEl) {
+        if (!messageEl) return null;
+        if (typeof messageEl === 'string' && typeof document !== 'undefined') {
+            return document.getElementById(messageEl);
+        }
+        return messageEl;
+    },
+
+    addDescribedByToken(input, tokenId) {
+        if (!input || !tokenId) return;
+        const id = String(tokenId).trim();
+        if (!id) return;
+        const current = String(input.getAttribute('aria-describedby') || '').trim();
+        const tokens = current ? current.split(/\s+/).filter(Boolean) : [];
+        if (!tokens.includes(id)) {
+            tokens.push(id);
+            input.setAttribute('aria-describedby', tokens.join(' '));
+        }
+    },
+
+    removeDescribedByToken(input, tokenId) {
+        if (!input || !tokenId) return;
+        const id = String(tokenId).trim();
+        if (!id) return;
+        const current = String(input.getAttribute('aria-describedby') || '').trim();
+        if (!current) return;
+        const tokens = current.split(/\s+/).filter(token => token && token !== id);
+        if (tokens.length > 0) {
+            input.setAttribute('aria-describedby', tokens.join(' '));
+        } else {
+            input.removeAttribute('aria-describedby');
+        }
+    },
+
+    setMessage(messageEl, message = '', options = {}) {
+        const el = this._resolveMessageEl(messageEl);
+        if (!el) return null;
+        el.textContent = String(message ?? '');
+        if (typeof options.hidden === 'boolean') {
+            el.hidden = options.hidden;
+        }
+        if (options.state !== undefined && el.dataset) {
+            el.dataset.state = options.state;
+        }
+        return el;
+    },
+
+    setInvalid(inputs, messageEl, message, options = {}) {
+        const elements = this._normalizeElements(inputs);
+        const resolvedMessageEl = this._resolveMessageEl(messageEl);
+        const errorId = options.errorId || resolvedMessageEl?.id || (typeof messageEl === 'string' ? messageEl : '');
+
+        if (resolvedMessageEl && message !== undefined) {
+            const msgOptions = {};
+            if (typeof options.hidden === 'boolean') {
+                msgOptions.hidden = options.hidden;
+            } else if (options.toggleHidden) {
+                msgOptions.hidden = false;
+            }
+            if (options.state !== undefined) {
+                msgOptions.state = options.state;
+            }
+            this.setMessage(resolvedMessageEl, message, msgOptions);
+        }
+
+        elements.forEach(input => {
+            input.setAttribute('aria-invalid', 'true');
+            if (errorId) {
+                this.addDescribedByToken(input, errorId);
+            }
+        });
+    },
+
+    clearInvalid(inputs, messageEl, options = {}) {
+        const elements = this._normalizeElements(inputs);
+        const resolvedMessageEl = this._resolveMessageEl(messageEl);
+        const errorId = options.errorId || resolvedMessageEl?.id || (typeof messageEl === 'string' ? messageEl : '');
+
+        elements.forEach(input => {
+            input.removeAttribute('aria-invalid');
+            if (errorId) {
+                this.removeDescribedByToken(input, errorId);
+            }
+        });
+
+        if (resolvedMessageEl && options.clearMessage) {
+            const msgOptions = {};
+            if (typeof options.hidden === 'boolean') {
+                msgOptions.hidden = options.hidden;
+            } else if (options.toggleHidden) {
+                msgOptions.hidden = true;
+            }
+            if (options.state !== undefined) {
+                msgOptions.state = options.state;
+            }
+            this.setMessage(resolvedMessageEl, options.message ?? '', msgOptions);
+        }
+    }
+};
+window.FormValidationAria = FormValidationAria;
+
+function buildContextualAriaLabel(visibleLabel, context) {
+    const label = String(visibleLabel ?? '').trim();
+    const detail = String(context ?? '').trim();
+    if (!label) return detail;
+    if (!detail) return label;
+    return `${label}: ${detail}`;
+}
+if (typeof window !== 'undefined') {
+    window.buildContextualAriaLabel = buildContextualAriaLabel;
+}
 
 // =========================================
 // MODAL MANAGER & LIFECYCLE (SPRINT 4)
@@ -1389,6 +1539,7 @@ window.announceToScreenReader = announceA11y;
 const ModalManager = {
     stack: [],
     externalOriginTrigger: null,
+    FOCUSABLE_SELECTOR: 'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe:not([tabindex="-1"]), summary, [tabindex]:not([tabindex="-1"])',
 
     hasActiveModal() {
         return this.stack.length > 0;
@@ -1403,10 +1554,11 @@ const ModalManager = {
         return this.stack.some(entry => entry.element === modalElem || entry.id === modalElem.id || entry.id === modalElem);
     },
 
-    openModal(modalElem, triggerElem = null) {
+    openModal(modalElem, triggerElem = null, options = null) {
         if (!modalElem) return;
 
         const trigger = triggerElem || document.activeElement;
+        const onClose = typeof options?.onClose === 'function' ? options.onClose : null;
 
         if (modalElem.id === 'details-modal') {
             if (!this.externalOriginTrigger || (trigger && !modalElem.contains(trigger))) {
@@ -1434,7 +1586,8 @@ const ModalManager = {
         this.stack.push({
             id: modalElem.id,
             element: modalElem,
-            trigger: trigger
+            trigger: trigger,
+            onClose: onClose
         });
 
         modalElem.style.removeProperty('display');
@@ -1463,9 +1616,9 @@ const ModalManager = {
             if (closeBtn && typeof closeBtn.focus === 'function') {
                 closeBtn.focus({ preventScroll: true });
             } else {
-                const focusable = modalElem.querySelectorAll(
-                    'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-                );
+                const focusable = Array.from(modalElem.querySelectorAll(
+                    this.FOCUSABLE_SELECTOR
+                )).filter(el => !el.closest('[inert]'));
                 if (focusable.length > 0) {
                     focusable[0].focus({ preventScroll: true });
                 }
@@ -1550,6 +1703,65 @@ const ModalManager = {
         }
     },
 
+    closeAll({ except = [], skipFocusRestore = true } = {}) {
+        const exceptList = Array.isArray(except)
+            ? except
+            : (except && typeof except[Symbol.iterator] === 'function' ? Array.from(except) : [except]);
+        const exceptIds = new Set();
+        const exceptElements = new Set();
+
+        for (const item of exceptList) {
+            if (!item) continue;
+            if (typeof item === 'string') {
+                exceptIds.add(item);
+            } else {
+                exceptElements.add(item);
+                if (item.id) exceptIds.add(item.id);
+            }
+        }
+
+        const isPreserved = (entryOrEl) => {
+            if (!entryOrEl) return false;
+            const el = entryOrEl.element || entryOrEl;
+            const id = entryOrEl.id || el?.id || '';
+            return exceptElements.has(el) || (id && exceptIds.has(id));
+        };
+
+        const snapshot = [...this.stack].reverse();
+        for (const entry of snapshot) {
+            if (isPreserved(entry)) continue;
+            if (typeof entry.onClose === 'function') {
+                try {
+                    entry.onClose(entry.element);
+                } catch (e) {}
+            }
+            this.closeModal(entry.element, { skipFocusRestore });
+        }
+
+        if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+            document.querySelectorAll('.modal.active').forEach(modalEl => {
+                if (isPreserved(modalEl)) return;
+                modalEl.classList.remove('active');
+                modalEl.classList.remove('modal-underlay');
+                modalEl.setAttribute('aria-hidden', 'true');
+                modalEl.inert = true;
+                modalEl.style.removeProperty('display');
+            });
+        }
+
+        if (!this.hasActiveModal() && typeof document !== 'undefined') {
+            const main = document.getElementById('main-content');
+            if (main) main.inert = false;
+            const navbar = document.querySelector('.navbar');
+            if (navbar) navbar.inert = false;
+            const footer = document.querySelector('.site-footer');
+            if (footer) footer.inert = false;
+            const advancedPanel = document.getElementById('advanced-search-panel');
+            if (advancedPanel) advancedPanel.inert = false;
+            if (document.body) document.body.style.overflow = 'auto';
+        }
+    },
+
     handleKeydown(e) {
         if (e.key === 'Tab') {
             const top = this.getTopModal();
@@ -1560,8 +1772,8 @@ const ModalManager = {
             }
 
             const focusable = Array.from(top.element.querySelectorAll(
-                'button:not([disabled]), [href]:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-            )).filter(el => el.offsetParent !== null || el === document.activeElement);
+                this.FOCUSABLE_SELECTOR
+            )).filter(el => !el.closest('[inert]') && (el.offsetParent !== null || el === document.activeElement));
 
             if (focusable.length === 0) {
                 e.preventDefault();
