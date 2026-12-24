@@ -488,6 +488,16 @@ function createTvProgressBar(value, max, label) {
     return progress;
 }
 
+function buildCardUserRatingHtml(userRating) {
+    if (userRating === null) return '';
+    const label = escapeAttr(`Puanınız: ${userRating}/10`);
+    return `
+            <div class="card-user-rating" title="${label}" aria-label="${label}">
+                <i class="fas fa-star" aria-hidden="true"></i> ${escapeHtml(userRating)}/10
+            </div>
+        `;
+}
+
 function buildCardTvProgressHtml(tvId, progress, variant = 'card') {
     const summary = formatTvProgressSummary(progress);
     if (!normalizeTmdbId(tvId) || !summary.watchedCount) return '';
@@ -792,7 +802,6 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         </a>
     ` : '';
 
-    let userRatingBadgeHtml = '';
     const savedRatings =
         renderOptions?.savedRatings ||
         getMovieRatingsSnapshot();
@@ -800,13 +809,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         ? getUserRatingForMedia(savedRatings, itemId, normalizedMediaType)
         : null;
 
-    if (userRating !== null) {
-        userRatingBadgeHtml = `
-            <div class="card-user-rating" title="Puanınız: ${userRating}/10" aria-label="Puanınız: ${userRating}/10">
-                <i class="fas fa-star" aria-hidden="true"></i> ${userRating}/10
-            </div>
-        `;
-    }
+    const userRatingBadgeHtml = buildCardUserRatingHtml(userRating);
 
     let tvProgressSlot = '';
     if (normalizedMediaType === 'tv') {
