@@ -12,7 +12,7 @@ const MAX_RATE_LIMIT_CLIENTS = 5000;
 const DEFAULT_RATE_LIMIT = {
     windowMs: 60_000,
     now: Date.now,
-    limits: { create: 5, redeem: 10 }
+    limits: { request: 30, create: 5, redeem: 10 }
 };
 const clientWindows = new Map();
 let rateLimit = DEFAULT_RATE_LIMIT;
@@ -77,7 +77,15 @@ function jsonResponse(statusCode, payload, extraHeaders = NO_STORE_HEADERS) {
     };
 }
 
-async function handlePost(event) {
+function rateLimitedResponse(retryAfter) {
+    return jsonResponse(
+        429,
+        { error: 'Çok fazla istek. Lütfen biraz sonra tekrar deneyin.' },
+        { ...NO_STORE_HEADERS, 'Retry-After': String(retryAfter) }
+    );
+}
+
+async function handlePost(event, clientKey = getClientKey(event.headers)) {
     const body = typeof event.body === 'string' ? event.body : '';
     if (event.isBase64Encoded && body.length > Math.ceil(PROFILE_SYNC_MAX_BODY_BYTES * 4 / 3) + 64) {
         return jsonResponse(413, { error: 'İstek gövdesi çok büyük.' });
@@ -114,13 +122,9 @@ async function handlePost(event) {
         return jsonResponse(400, { error: 'Geçersiz işlem.' });
     }
 
-    const retryAfter = recordRequest(action, getClientKey(event.headers));
+    const retryAfter = recordRequest(action, clientKey);
     if (retryAfter > 0) {
-        return jsonResponse(
-            429,
-            { error: 'Çok fazla istek. Lütfen biraz sonra tekrar deneyin.' },
-            { ...NO_STORE_HEADERS, 'Retry-After': String(retryAfter) }
-        );
+        return rateLimitedResponse(retryAfter);
     }
 
     if (action === 'create') {
@@ -155,8 +159,14 @@ exports.handler = async function handler(event = {}) {
         });
     }
 
+    const clientKey = getClientKey(event.headers);
+    const retryAfter = recordRequest('request', clientKey);
+    if (retryAfter > 0) {
+        return rateLimitedResponse(retryAfter);
+    }
+
     try {
-        return await handlePost(event);
+        return await handlePost(event, clientKey);
     } catch {
         return jsonResponse(503, { error: 'Profil aktarım servisine şu anda ulaşılamıyor.' });
     }
