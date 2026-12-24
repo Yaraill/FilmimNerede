@@ -1931,6 +1931,173 @@ async function runAccessibilityTests() {
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
 
         // ==========================================
+        // REFLOW & RESIZE TEXT: NAVBAR WRAPPING & AUTO-FIT PROVIDER GRID
+        // ==========================================
+        console.log('\n--- Running Reflow & Resize Text Checks (WCAG 1.4.4 / 1.4.10) ---');
+
+        // 1. 200% text resize (32px root font size) at 1280x800 and 1440x800
+        for (const width of [1280, 1440]) {
+            await page.setViewport({ width, height: 800 });
+            await page.evaluate(() => {
+                document.documentElement.style.fontSize = '32px';
+            });
+            const navBounds = await page.evaluate(() => {
+                const vw = window.innerWidth;
+                const items = Array.from(document.querySelectorAll('#nav-links a, #themeToggleBtn'));
+                return {
+                    vw,
+                    scrollWidth: document.documentElement.scrollWidth,
+                    items: items.map(el => {
+                        const rect = el.getBoundingClientRect();
+                        return {
+                            label: (el.textContent || el.getAttribute('aria-label') || el.id).trim(),
+                            left: rect.left,
+                            right: rect.right,
+                            width: rect.width,
+                            height: rect.height
+                        };
+                    })
+                };
+            });
+            assert(navBounds.items.length === 7, `Resize Text (${width}px) FAILED: expected 7 navbar controls, found ${navBounds.items.length}`);
+            for (const item of navBounds.items) {
+                assert(
+                    item.left >= -0.5 && item.right <= navBounds.vw + 0.5 && item.width > 0 && item.height > 0,
+                    `Resize Text (${width}px 200%) FAILED: "${item.label}" clipped outside viewport [0, ${navBounds.vw}] (left=${item.left.toFixed(1)}, right=${item.right.toFixed(1)})`
+                );
+            }
+        }
+        await page.evaluate(() => {
+            document.documentElement.style.fontSize = '';
+        });
+
+        // 2. 769x800 at 100% text size: #themeToggleBtn and all nav links stay inside viewport
+        await page.setViewport({ width: 769, height: 800 });
+        const narrowDesktopNav = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const items = Array.from(document.querySelectorAll('#nav-links a, #themeToggleBtn'));
+            return {
+                vw,
+                items: items.map(el => {
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        label: (el.textContent || el.getAttribute('aria-label') || el.id).trim(),
+                        left: rect.left,
+                        right: rect.right,
+                        width: rect.width
+                    };
+                })
+            };
+        });
+        for (const item of narrowDesktopNav.items) {
+            assert(
+                item.left >= -0.5 && item.right <= narrowDesktopNav.vw + 0.5 && item.width > 0,
+                `Reflow (769px) FAILED: "${item.label}" clipped outside viewport [0, ${narrowDesktopNav.vw}] (left=${item.left.toFixed(1)}, right=${item.right.toFixed(1)})`
+            );
+        }
+
+        // 3. Short/zoomed viewport unsticks .navbar
+        await page.setViewport({ width: 1280, height: 500 });
+        const shortViewportNavPos = await page.$eval('.navbar', el => getComputedStyle(el).position);
+        assert(shortViewportNavPos === 'static', `Reflow (short viewport) FAILED: expected .navbar position "static", got "${shortViewportNavPos}"`);
+
+        // 4. Desktop (1280x800) platform tab: 5-column provider grid & sequential keyboard focus order
+        await page.setViewport({ width: 1280, height: 800 });
+        await page.evaluate(() => switchTab(null, 'platform'));
+        await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
+
+        const desktopProviderRows = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('.provider-logos-filter .provider-filter-btn'));
+            const rows = new Map();
+            for (const btn of btns) {
+                const top = Math.round(btn.getBoundingClientRect().top);
+                rows.set(top, (rows.get(top) || 0) + 1);
+            }
+            return Array.from(rows.values());
+        });
+        assert(
+            desktopProviderRows.length === 2 && desktopProviderRows[0] === 5 && desktopProviderRows[1] === 5,
+            `Desktop provider grid FAILED: expected 2 rows of 5 columns, got ${JSON.stringify(desktopProviderRows)}`
+        );
+
+        // Keyboard focus order from .logo -> #nav-links -> #themeToggleBtn
+        await page.focus('.navbar .logo');
+        const expectedNavFocus = [
+            'Şu An Vizyonda',
+            'Yakında Vizyonda',
+            'Nerede İzlerim?',
+            'Profilim',
+            'Oyunlar 🎲',
+            'IMAX',
+            'themeToggleBtn'
+        ];
+        const actualNavFocus = [];
+        for (let i = 0; i < expectedNavFocus.length; i++) {
+            await page.keyboard.press('Tab');
+            const focused = await page.evaluate(() => {
+                const el = document.activeElement;
+                return el?.id === 'themeToggleBtn' ? 'themeToggleBtn' : (el?.textContent || '').trim();
+            });
+            actualNavFocus.push(focused);
+        }
+        assert(
+            JSON.stringify(actualNavFocus) === JSON.stringify(expectedNavFocus),
+            `Keyboard nav focus order FAILED: expected ${JSON.stringify(expectedNavFocus)}, got ${JSON.stringify(actualNavFocus)}`
+        );
+
+        // Keyboard focus order across all 10 .provider-filter-btn controls
+        await page.focus('.provider-logos-filter .provider-filter-btn');
+        const focusedProviderIds = [await page.evaluate(() => document.activeElement?.id || '')];
+        for (let i = 1; i < 10; i++) {
+            await page.keyboard.press('Tab');
+            focusedProviderIds.push(await page.evaluate(() => document.activeElement?.id || ''));
+        }
+        const expectedProviderIds = await page.$$eval('.provider-logos-filter .provider-filter-btn', els => els.map(e => e.id));
+        assert(
+            JSON.stringify(focusedProviderIds) === JSON.stringify(expectedProviderIds),
+            `Keyboard provider focus order FAILED: expected ${JSON.stringify(expectedProviderIds)}, got ${JSON.stringify(focusedProviderIds)}`
+        );
+
+        // 5. 320x568 mobile reflow in platform tab: no clipped provider logos & no horizontal page scroll
+        await page.setViewport({ width: 320, height: 568 });
+        const mobileProviderState = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const docScrollWidth = document.documentElement.scrollWidth;
+            const btns = Array.from(document.querySelectorAll('.provider-logos-filter .provider-filter-btn')).map(btn => {
+                const img = btn.querySelector('img');
+                const btnRect = btn.getBoundingClientRect();
+                const imgRect = img.getBoundingClientRect();
+                return {
+                    id: btn.id,
+                    scrollWidth: btn.scrollWidth,
+                    clientWidth: btn.clientWidth,
+                    left: btnRect.left,
+                    right: btnRect.right,
+                    imgWidth: imgRect.width
+                };
+            });
+            return { vw, docScrollWidth, btns };
+        });
+        assert(
+            mobileProviderState.docScrollWidth <= mobileProviderState.vw,
+            `Reflow (320px) FAILED: horizontal page overflow detected (scrollWidth=${mobileProviderState.docScrollWidth}, vw=${mobileProviderState.vw})`
+        );
+        assert(mobileProviderState.btns.length === 10, `Reflow (320px) FAILED: expected 10 provider buttons, got ${mobileProviderState.btns.length}`);
+        for (const btn of mobileProviderState.btns) {
+            assert(
+                btn.scrollWidth <= btn.clientWidth,
+                `Reflow (320px) FAILED: #${btn.id} clipped horizontally (scrollWidth=${btn.scrollWidth}, clientWidth=${btn.clientWidth})`
+            );
+            assert(
+                btn.imgWidth >= 35.5 && btn.left >= -0.5 && btn.right <= mobileProviderState.vw + 0.5,
+                `Reflow (320px) FAILED: #${btn.id} logo/bounds invalid (imgWidth=${btn.imgWidth.toFixed(1)}, left=${btn.left.toFixed(1)}, right=${btn.right.toFixed(1)})`
+            );
+        }
+
+        await page.setViewport({ width: 1280, height: 800 });
+        console.log('[PASS] Reflow & Resize Text: Navbar wraps cleanly at 200% text/769px, unsticks on short viewports, and provider grid auto-fits at 320px without clipping');
+
+        // ==========================================
         // TARGET SIZES, MOTION GUARDS & LANGUAGE TAGS
         // ==========================================
         console.log('\n--- Running Target Sizes, Motion Guards & Language Tags Verifications ---');
