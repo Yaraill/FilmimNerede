@@ -289,9 +289,17 @@ body.light-theme .site-hero-heading {
     text-align: center;
 }
 
+.section-header h1,
 .section-header h2 {
     font-size: 2.2rem;
     margin-bottom: 0.5rem;
+}
+
+#top10-section > h2,
+#platform-selection-area > h2,
+#smart-recommendations-section > h2,
+#advanced-search-title {
+    font-size: 1.17em;
 }
 
 .section-header p {
@@ -2608,10 +2616,13 @@ body.light-theme .actor-bio-scroll::-webkit-scrollbar-thumb {
 .cinema-report-heading {
     min-width: 0;
 }
+.cinema-report-heading h2,
 .cinema-report-heading h3 {
     margin: 0;
     color: var(--text-color);
+    font-size: 1.17em;
 }
+.cinema-report-heading h2 i,
 .cinema-report-heading h3 i {
     margin-right: 7px;
     color: var(--accent-color);
@@ -2666,6 +2677,7 @@ body.light-theme .actor-bio-scroll::-webkit-scrollbar-thumb {
     background: var(--card-bg);
     color: var(--text-color);
 }
+.cinema-report-card h3,
 .cinema-report-card h4 {
     margin: 0 0 14px;
     font-size: 1rem;
@@ -3871,6 +3883,7 @@ button.menu-toggle {
     text-align: center;
 }
 
+.not-found-card h1,
 .not-found-card h2 {
     margin: 0 0 0.75rem;
     color: var(--text-color);
@@ -4259,6 +4272,7 @@ body.light-theme .share-list-modal-content {
     min-width: 0;
 }
 
+.shared-list-heading h1,
 .shared-list-heading h2 {
     font-size: clamp(1.45rem, 3vw, 2.1rem);
     line-height: 1.2;
@@ -5467,12 +5481,14 @@ body.light-theme .external-import-poster-preview {
     flex-wrap: wrap;
 }
 
+.profile-data-bar-heading h2,
 .profile-data-bar-heading h3 {
     margin: 0;
     color: var(--text-color);
     font-size: 1.05rem;
 }
 
+.profile-data-bar-heading h2 i,
 .profile-data-bar-heading h3 i {
     margin-right: 7px;
     color: var(--primary-color);

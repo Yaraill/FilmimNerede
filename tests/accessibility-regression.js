@@ -2514,6 +2514,80 @@ async function runAccessibilityTests() {
         console.log('[PASS] Form Validation ARIA Helper: Year range filter and profile sync modal expose and clear aria-invalid/aria-describedby properly');
 
         // ==========================================
+        // BLOCKER 6: PER-VIEW H1 HEADINGS & SEMANTIC LANDMARKS
+        // ==========================================
+        console.log('\n--- Running Blocker 6: Per-View H1 Headings & Semantic Landmarks ---');
+        const landmarkState = await page.evaluate(() => {
+            const nav = document.querySelector('nav.navbar');
+            const sharePreview = document.getElementById('share-list-preview');
+            const advPanel = document.getElementById('advanced-search-panel');
+            const advTitle = document.getElementById('advanced-search-title');
+            const posterHeading = document.querySelector('#poster-game-tab h3');
+            const commonActorHeading = document.querySelector('#common-actor-tab h3');
+            const commonActorH2 = document.querySelector('#common-actor-tab h2');
+            return {
+                navAriaLabel: nav?.getAttribute('aria-label') || '',
+                sharePreviewTag: sharePreview?.tagName || '',
+                sharePreviewAriaLabel: sharePreview?.getAttribute('aria-label')?.trim() || '',
+                advPanelTag: advPanel?.tagName || '',
+                advPanelRole: advPanel?.getAttribute('role') || '',
+                advPanelLabelledBy: advPanel?.getAttribute('aria-labelledby') || '',
+                advTitleTag: advTitle?.tagName || '',
+                advTitleInsidePanel: Boolean(advPanel && advTitle && advPanel.contains(advTitle)),
+                hasPosterH3: Boolean(posterHeading),
+                hasCommonActorH3: Boolean(commonActorHeading),
+                hasCommonActorH2: Boolean(commonActorH2)
+            };
+        });
+        assert(landmarkState.navAriaLabel === 'Ana gezinme', `Blocker 6 FAILED: primary <nav> aria-label is "${landmarkState.navAriaLabel}", expected "Ana gezinme"`);
+        assert(landmarkState.sharePreviewTag === 'ASIDE' && landmarkState.sharePreviewAriaLabel.length > 0, `Blocker 6 FAILED: #share-list-preview must be an <aside> with non-empty aria-label`);
+        assert(landmarkState.advPanelTag === 'ASIDE' && landmarkState.advPanelRole === 'region', `Blocker 6 FAILED: #advanced-search-panel must be <aside role="region">, got <${landmarkState.advPanelTag} role="${landmarkState.advPanelRole}">`);
+        assert(landmarkState.advPanelLabelledBy === 'advanced-search-title' && landmarkState.advTitleTag === 'H2' && landmarkState.advTitleInsidePanel, 'Blocker 6 FAILED: #advanced-search-panel must be labelled by h2#advanced-search-title');
+        assert(landmarkState.hasPosterH3 && landmarkState.hasCommonActorH3 && !landmarkState.hasCommonActorH2, 'Blocker 6 FAILED: #poster-game-tab and #common-actor-tab must both expose h3 headings');
+
+        const spaTabs = ['now-playing', 'vizyon', 'platform', 'profile', 'games', 'imax', 'shared-list', 'not-found'];
+        for (const tabId of spaTabs) {
+            await page.evaluate(id => {
+                document.querySelectorAll('.tab-content').forEach(sec => sec.classList.remove('active-tab'));
+                document.getElementById(id)?.classList.add('active-tab');
+            }, tabId);
+
+            const headingAudit = await page.evaluate(() => {
+                const isVisible = el => {
+                    if (!el) return false;
+                    let cur = el;
+                    while (cur && cur !== document.body) {
+                        if (cur.hidden || cur.getAttribute('aria-hidden') === 'true') return false;
+                        const style = getComputedStyle(cur);
+                        if (style.display === 'none' || style.visibility === 'hidden') return false;
+                        cur = cur.parentElement;
+                    }
+                    return true;
+                };
+                const visibleHeadings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+                    .filter(isVisible)
+                    .map(h => ({ level: Number(h.tagName.slice(1)), text: h.textContent.trim() }));
+                const h1s = visibleHeadings.filter(h => h.level === 1);
+                const skips = [];
+                for (let i = 1; i < visibleHeadings.length; i++) {
+                    if (visibleHeadings[i].level > visibleHeadings[i - 1].level + 1) {
+                        skips.push(`${visibleHeadings[i - 1].level}->${visibleHeadings[i].level}`);
+                    }
+                }
+                return { h1Count: h1s.length, skips, headings: visibleHeadings };
+            });
+
+            assert(headingAudit.h1Count === 1, `Blocker 6 FAILED: view #${tabId} exposed ${headingAudit.h1Count} visible h1 elements, expected 1`);
+            assert(headingAudit.skips.length === 0, `Blocker 6 FAILED: view #${tabId} has skipped heading levels: ${headingAudit.skips.join(', ')}`);
+        }
+
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await page.waitForFunction(() => document.querySelector('#curated-collections-list h3') !== null);
+        const curatedH4Count = await page.evaluate(() => document.querySelectorAll('#curated-collections-list h4').length);
+        assert(curatedH4Count === 0, `Blocker 6 FAILED: #curated-collections-list still contains ${curatedH4Count} h4 elements`);
+        console.log('[PASS] Blocker 6: All 8 SPA views expose one visible h1, unbroken heading order, h3 curated cards, and named landmarks');
+
+        // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
         // ==========================================
         console.log('\n--- Running Journey O: Zero Unhandled Page Errors ---');

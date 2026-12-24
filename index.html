@@ -92,7 +92,7 @@
     <a href="#main-content" class="skip-link">Ana içeriğe atla</a>
 
     <!-- Üst Menü (Navbar) -->
-    <nav class="navbar glass">
+    <nav class="navbar glass" aria-label="Ana gezinme">
         <div
             class="logo"
             style="cursor: pointer;"
@@ -232,7 +232,6 @@
                         <option value="duzce">Düzce</option>
                     </select>
                 </div>
-            </div>
             
             <div id="now-playing-grid" class="movie-grid">
                 <div class="movie-card skeleton-card" aria-hidden="true">
@@ -307,7 +306,7 @@
         <!-- SEKTME 2: Yakında Vizyonda -->
         <section id="vizyon" class="tab-content">
             <div class="section-header">
-                <h2>Yakında Türkiye'de Vizyona Girecek Filmler</h2>
+                <h1>Yakında Türkiye'de Vizyona Girecek Filmler</h1>
                 <p>Sinemalara gelmesi beklenen en güncel yapımlar.</p>
             </div>
             
@@ -366,11 +365,11 @@
         <!-- SEKTME 3: Nerede İzlerim (Yayıncılar) -->
         <section id="platform" class="tab-content">
             <div class="section-header">
-                <h2>Film & Dizi Arama Motoru</h2>
+                <h1>Film & Dizi Arama Motoru</h1>
                 <p>Türkiye'de (Netflix, Amazon Prime Video, Disney+, HBO Max (eski BluTV), MUBI, TOD TV, TV+, tabii, Exxen, puhutv) nerede yayınlandığını bulun.</p>
             </div>
             <div id="top10-section" style="display:none; margin-bottom: 30px;">
-                <h3 style="color: var(--text-color); margin-bottom: 10px; padding-left: 10px; border-left: 4px solid var(--accent-color);">🔥 Top 10 Bu Hafta</h3>
+                <h2 style="color: var(--text-color); margin-bottom: 10px; padding-left: 10px; border-left: 4px solid var(--accent-color);">🔥 Top 10 Bu Hafta</h2>
                 <div id="top10-grid" class="collection-list"></div>
             </div>
 
@@ -385,7 +384,7 @@
             <div class="platform-controls-row">
                 <div class="platform-filters glass">
                     <div id="platform-selection-area">
-                        <h3 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Veya Doğrudan Platform Seçin</h3>
+                        <h2 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Veya Doğrudan Platform Seçin</h2>
                         <div class="provider-logos-filter">
                             <button type="button" class="provider-filter-btn" id="btn-prov-8" onclick="handlePlatformButtonClick(8)" title="Netflix" aria-label="Netflix">
                                 <img src="https://image.tmdb.org/t/p/w154/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg" alt="Netflix" width="60" height="60">
@@ -472,7 +471,6 @@
     </div>
     
                 </div>
-            </div>
             
             <div id="active-filter-chips" class="active-filter-chips" role="group" aria-label="Aktif filtreler" hidden></div>
 
@@ -492,7 +490,7 @@
         
         <section id="profile" class="tab-content">
             <div class="section-header">
-                <h2>Profilim</h2>
+                <h1>Profilim</h1>
                 <p>Sinema istatistikleriniz, listeleriniz ve favori oyuncularınız.</p>
             </div>
             
@@ -503,7 +501,7 @@
             <section id="profile-cinema-report" class="cinema-report glass" aria-labelledby="cinema-report-title">
                 <div class="cinema-report-header">
                     <div class="cinema-report-heading">
-                        <h3 id="cinema-report-title"><i class="fas fa-chart-bar" aria-hidden="true"></i> Sinema Karnem</h3>
+                        <h2 id="cinema-report-title"><i class="fas fa-chart-bar" aria-hidden="true"></i> Sinema Karnem</h2>
                         <p id="cinema-report-summary" class="cinema-report-summary"></p>
                     </div>
                     <button type="button" id="cinema-report-toggle-btn" class="cinema-report-toggle-btn" aria-expanded="false" aria-controls="cinema-report-body" hidden>
@@ -517,7 +515,7 @@
             <section class="profile-data-bar glass" aria-labelledby="profile-backup-title">
                 <div class="profile-data-bar-main">
                     <div class="profile-data-bar-heading">
-                        <h3 id="profile-backup-title"><i class="fas fa-database" aria-hidden="true"></i> Veri Yönetimi</h3>
+                        <h2 id="profile-backup-title"><i class="fas fa-database" aria-hidden="true"></i> Veri Yönetimi</h2>
                         <details class="profile-data-help">
                             <summary><i class="fas fa-info-circle" aria-hidden="true"></i> Bilgi</summary>
                             <div class="profile-data-help-body">
@@ -699,16 +697,11 @@
             
             <div id="profile-smart-recs" class="profile-tab-content" role="tabpanel" aria-labelledby="tab-profile-smart-recs" tabindex="0" hidden>
                 <div id="smart-recommendations-section">
-                    <h3 style="margin-top: 20px; color:var(--text-color);">Puanladıklarınıza Göre Sizin İçin Öneriler</h3>
+                    <h2 style="margin-top: 20px; color:var(--text-color);">Puanladıklarınıza Göre Sizin İçin Öneriler</h2>
                     <div id="smart-recommendations-list" class="profile-movie-grid">
                         <span style="color:var(--text-muted); font-size:0.9rem;">Öneriler yükleniyor...</span>
                     </div>
                 </div>
-            </div>
-                </div>
-                
-            
-
             </div>
         
         </section>
@@ -717,7 +710,8 @@
         <!-- SEKTME 6: Oyunlar -->
         <section id="games" class="tab-content" style="padding-top:40px;">
             <div class="section-header" style="text-align: center; margin-bottom: 20px;">
-                <h2>Eğlence & Araçlar 🎲</h2>
+                <h1>Eğlence & Araçlar 🎲</h1>
+                <h2 class="sr-only">Oyun ve Araç Sekmeleri</h2>
                 <div class="games-tabs" role="tablist" aria-label="Oyun Sekmeleri" style="display: flex; justify-content: center; gap: 15px; margin-top: 15px;">
                     <button type="button" class="segment-btn active" role="tab" id="tab-poster-game" aria-controls="poster-game-tab" aria-selected="true" tabindex="0" onclick="switchGameTab('poster-game', this)">Afiş Oyunu</button>
                     <button type="button" class="segment-btn" role="tab" id="tab-common-actor" aria-controls="common-actor-tab" aria-selected="false" tabindex="-1" onclick="switchGameTab('common-actor', this)">Ortak Oyuncu Aracı</button>
@@ -765,7 +759,7 @@
             
             <div id="common-actor-tab" class="game-tab-content" role="tabpanel" aria-labelledby="tab-common-actor" tabindex="0" style="display: none;" hidden>
                 <div class="glass common-actor-panel">
-                    <h2 style="font-size: 2rem; margin-bottom: 15px;"><i class="fas fa-users" aria-hidden="true"></i> Ortak Oyuncu Aracı</h2>
+                    <h3 style="font-size: 2rem; margin-bottom: 15px;"><i class="fas fa-users" aria-hidden="true"></i> Ortak Oyuncu Aracı</h3>
                     <p style="color: var(--text-muted); margin-bottom: 25px; font-size: 1.1rem;">İki oyuncunun birlikte rol aldığı filmleri bulun!</p>
                     <div class="common-actor-inputs-row">
                         <div class="common-actor-input-wrap">
@@ -789,7 +783,7 @@
         <!-- SEKTME 7: IMAX Rehberi -->
         <section id="imax" class="tab-content">
             <div class="section-header">
-                <h2>Türkiye IMAX Salonları</h2>
+                <h1>Türkiye IMAX Salonları</h1>
                 <p>Türkiye'deki gerçek ve devasa IMAX perdelerinin bulunduğu iller. Harita üzerindeki noktalara tıklayabilir veya aşağıdaki salon listesini inceleyebilirsiniz.</p>
                 <p class="imax-direct-answer">Türkiye'deki 11 IMAX salonu İstanbul, Ankara, İzmir, Bursa ve Adana'nın beş büyük kentinde bulunur. Kentlerdeki dağılım sırasıyla 5, 3, 1, 1 ve 1 salon şeklindedir. 4 IMAX Lazer, 7 Dijital IMAX teknolojisi sunan bu salonları ücretsiz karşılaştırabilir, ilçelerini ve sinema seçeneklerini inceleyebilirsiniz.</p>
             </div>
@@ -936,7 +930,7 @@
             <div class="shared-list-header glass">
                 <div class="shared-list-heading">
                     <span class="shared-list-kicker"><i class="fas fa-link" aria-hidden="true"></i> Paylaşılan Seçki</span>
-                    <h2 id="shared-list-title">Paylaşılan Film &amp; Dizi Seçkisi</h2>
+                    <h1 id="shared-list-title">Paylaşılan Film &amp; Dizi Seçkisi</h1>
                     <p id="shared-list-subtitle" class="shared-list-subtitle"></p>
                     <p id="shared-list-notice" class="shared-list-notice" role="status" aria-live="polite" hidden></p>
                 </div>
@@ -964,7 +958,7 @@
 
         <section id="not-found" class="tab-content not-found-section" aria-labelledby="not-found-title">
             <div class="not-found-card glass">
-                <h2 id="not-found-title">Sayfa Bulunamadı (404)</h2>
+                <h1 id="not-found-title">Sayfa Bulunamadı (404)</h1>
                 <p>Aradığınız sayfa mevcut değil veya taşınmış olabilir. Ana sayfadan vizyondaki filmlere ve dijital platform rehberine dönebilirsiniz.</p>
                 <a href="/" class="action-btn btn-buy-ticket not-found-home-btn" onclick="switchTab(event, 'now-playing')">
                     <i class="fas fa-home" aria-hidden="true"></i> Ana Sayfaya Dön
@@ -1062,7 +1056,7 @@
                     </div>
                     <p id="share-list-modal-status" class="shared-list-status" role="status" aria-live="polite" aria-atomic="true"></p>
                 </div>
-                <aside id="share-list-preview" class="share-list-preview" aria-live="polite"></aside>
+                <aside id="share-list-preview" class="share-list-preview" aria-label="Paylaşılan seçki önizlemesi" aria-live="polite"></aside>
             </div>
         </div>
     </div>
@@ -1226,9 +1220,9 @@
     </div>
 
 
-<div id="advanced-search-panel" class="drawer" style="display:none;">
+<aside id="advanced-search-panel" class="drawer" role="region" aria-labelledby="advanced-search-title" style="display:none;">
     <button type="button" class="close-btn" onclick="toggleAdvancedSearch()" aria-label="Filtreleri Kapat">&times;</button>
-                    <h3 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Arama & Filtreleme</h3>
+                    <h2 id="advanced-search-title" style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Arama & Filtreleme</h2>
                     <div class="advanced-filters-stack">
                         
                         <!-- Hidden select elements to preserve logic -->
@@ -1314,7 +1308,7 @@
                         </div>
                         <button type="button" id="drawer-clear-filters-btn" class="clear-all-filters-btn" onclick="resetAllPlatformFilters()" hidden><i class="fas fa-undo-alt" aria-hidden="true"></i> Filtreleri Temizle</button>
                     </div>
-</div>
+</aside>
     <div id="a11y-live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Kendi JS dosyamız -->
