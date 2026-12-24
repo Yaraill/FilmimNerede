@@ -272,6 +272,124 @@ test('cleanup sweeps legacy redeemed tombstones, enforces bounds, and swallows n
     assert.match(created.code, storeModule.PROFILE_SYNC_CODE_PATTERN);
 });
 
+// Fails instead of hanging the whole run when an operation never settles.
+async function withGuard(promise, guardMs) {
+    let timer;
+    const guard = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Did not settle within ${guardMs} ms.`)), guardMs);
+    });
+    try {
+        return await Promise.race([promise, guard]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function createStoreWithExpiredRecords(count, overrides = {}) {
+    const store = storeModule.createMemoryProfileSyncStore();
+    for (let index = 0; index < count; index += 1) {
+        await store.setIfAbsent(`EXPIRED${index}`, { v: 1, createdAt: 0, expiresAt: 1, backup }, { expiresAt: 1 });
+    }
+    return { ...store, ...overrides };
+}
+
+test('cleanup returns within its time budget when a store call never settles', async () => {
+    const hang = () => new Promise(() => {});
+    const scenarios = [
+        [{ list: hang }, { scanned: 0, deleted: 0 }],
+        [{ getMetadata: hang }, { scanned: 1, deleted: 0 }],
+        [{ getMetadata: undefined, get: hang }, { scanned: 1, deleted: 0 }],
+        [{ delete: hang }, { scanned: 1, deleted: 0 }]
+    ];
+    await Promise.all(scenarios.map(async ([overrides, expected]) => {
+        const store = await createStoreWithExpiredRecords(3, overrides);
+        const result = await withGuard(
+            storeModule.cleanupExpiredSyncRecords(store, () => 1000, { timeBudgetMs: 200 }),
+            1500
+        );
+        assert.deepEqual(result, expected);
+    }));
+
+    // Creating a code must survive a hanging sweep with the default budget.
+    await Promise.all([{ list: hang }, { getMetadata: hang }].map(async overrides => {
+        const store = await createStoreWithExpiredRecords(1, overrides);
+        const created = await withGuard(storeModule.saveOneTimeSyncRecord(store, backup, () => 1000), 3000);
+        assert.match(created.code, storeModule.PROFILE_SYNC_CODE_PATTERN);
+        assert.deepEqual((await store.get(created.code)).backup, backup);
+    }));
+    assert.equal(storeModule.PROFILE_SYNC_CLEANUP_TIME_BUDGET_MS, 1000);
+
+    // A sweep that finishes first must not leave its budget timer open.
+    const countTimers = () => process.getActiveResourcesInfo().filter(type => type === 'Timeout').length;
+    const healthyStore = await createStoreWithExpiredRecords(2);
+    const timersBefore = countTimers();
+    assert.deepEqual(
+        await storeModule.cleanupExpiredSyncRecords(healthyStore, () => 1000, { timeBudgetMs: 5000 }),
+        { scanned: 2, deleted: 2 }
+    );
+    assert.equal(countTimers(), timersBefore);
+});
+
+test('cleanup starts no further store calls once its time budget is hit', async () => {
+    const memoryStore = await createStoreWithExpiredRecords(50);
+    let calls = 0;
+    const slow = method => async key => {
+        calls += 1;
+        await new Promise(resolve => setTimeout(resolve, 40));
+        return memoryStore[method](key);
+    };
+    const slowStore = {
+        list: memoryStore.list,
+        get: slow('get'),
+        getMetadata: slow('getMetadata'),
+        delete: slow('delete')
+    };
+    const result = await withGuard(
+        storeModule.cleanupExpiredSyncRecords(slowStore, () => 1000, { timeBudgetMs: 150 }),
+        1200
+    );
+    const callsAtReturn = calls;
+    assert.ok(callsAtReturn > 0);
+    assert.ok(result.scanned < 50);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.equal(calls, callsAtReturn);
+
+    // A metadata answer arriving after the budget must not trigger get or delete for that record.
+    for (const lateMetadata of [{ expiresAt: 1 }, {}]) {
+        let release;
+        const followUps = [];
+        const store = await createStoreWithExpiredRecords(2, {
+            getMetadata: () => new Promise(resolve => { release = resolve; }),
+            get: async key => { followUps.push(`get:${key}`); return null; },
+            delete: async key => { followUps.push(`delete:${key}`); }
+        });
+        await withGuard(storeModule.cleanupExpiredSyncRecords(store, () => 1000, { timeBudgetMs: 100 }), 1000);
+        release({ metadata: lateMetadata });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.deepEqual(followUps, []);
+    }
+});
+
+test('cleanup swallows store rejections that arrive after its time budget', async () => {
+    const unhandled = [];
+    const onUnhandled = reason => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+        for (const method of ['list', 'getMetadata', 'delete']) {
+            let rejectLate;
+            const store = await createStoreWithExpiredRecords(1, {
+                [method]: () => new Promise((_, reject) => { rejectLate = reject; })
+            });
+            await withGuard(storeModule.cleanupExpiredSyncRecords(store, () => 1000, { timeBudgetMs: 100 }), 1000);
+            rejectLate(new Error(`late ${method} failure`));
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        assert.deepEqual(unhandled, []);
+    } finally {
+        process.off('unhandledRejection', onUnhandled);
+    }
+});
+
 test('create and redeem rate limits are independent and recover after their window', async () => {
     let now = 1000;
     profileSync._resetRateLimit({ now: () => now });

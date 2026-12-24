@@ -9,6 +9,7 @@ const PROFILE_SYNC_CODE_PATTERN = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const PROFILE_SYNC_MAX_LIST_LENGTH = 5000;
 const PROFILE_SYNC_CLEANUP_SCAN_LIMIT = 50;
 const PROFILE_SYNC_CLEANUP_DELETE_LIMIT = 20;
+const PROFILE_SYNC_CLEANUP_TIME_BUDGET_MS = 1000;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const BACKUP_TOP_LEVEL_KEYS = new Set(['app', 'version', 'exportedAt', 'data']);
 const BACKUP_ARRAY_KEYS = [
@@ -187,17 +188,25 @@ async function cleanupExpiredSyncRecords(store, nowFn = Date.now, options = {}) 
     const maxDelete = Number.isInteger(options.maxDelete) && options.maxDelete > 0
         ? options.maxDelete
         : PROFILE_SYNC_CLEANUP_DELETE_LIMIT;
+    const timeBudgetMs = Number.isInteger(options.timeBudgetMs) && options.timeBudgetMs > 0
+        ? options.timeBudgetMs
+        : PROFILE_SYNC_CLEANUP_TIME_BUDGET_MS;
     const excludeKey = typeof options.excludeKey === 'string' ? options.excludeKey : null;
 
     let scanned = 0;
     let deleted = 0;
-    try {
+    // Real elapsed time; nowFn is the record clock and must not drive the budget.
+    const deadline = performance.now() + timeBudgetMs;
+    let timedOut = false;
+    const isOverBudget = () => timedOut || performance.now() >= deadline;
+
+    const sweep = async () => {
         const listed = await store.list();
         const blobs = Array.isArray(listed?.blobs) ? listed.blobs : [];
         const now = nowFn();
 
         for (const entry of blobs) {
-            if (scanned >= maxScan || deleted >= maxDelete) break;
+            if (scanned >= maxScan || deleted >= maxDelete || isOverBudget()) break;
             const key = entry?.key;
             if (typeof key !== 'string' || !key || key === excludeKey) continue;
             scanned += 1;
@@ -210,10 +219,12 @@ async function cleanupExpiredSyncRecords(store, nowFn = Date.now, options = {}) 
                         expiresAt = metaResult.metadata.expiresAt;
                     }
                 }
+                if (isOverBudget()) break;
                 if (expiresAt === null && typeof store.get === 'function') {
                     const record = await store.get(key);
                     expiresAt = resolveRecordExpiry(key, record);
                 }
+                if (isOverBudget()) break;
                 if (typeof expiresAt === 'number' && expiresAt <= now) {
                     await store.delete(key);
                     deleted += 1;
@@ -222,9 +233,18 @@ async function cleanupExpiredSyncRecords(store, nowFn = Date.now, options = {}) 
                 // Non-fatal per-key cleanup error; continue sweeping other keys.
             }
         }
-    } catch {
-        // Non-fatal cleanup error; never break legitimate sync operations.
-    }
+    };
+
+    let timer;
+    const budget = new Promise(resolve => {
+        timer = setTimeout(() => {
+            timedOut = true;
+            resolve();
+        }, timeBudgetMs);
+    });
+    // Non-fatal cleanup errors, early or late, never break legitimate sync operations.
+    await Promise.race([sweep().catch(() => {}), budget]);
+    clearTimeout(timer);
     return { scanned, deleted };
 }
 
@@ -300,6 +320,7 @@ module.exports = {
     PROFILE_SYNC_MAX_LIST_LENGTH,
     PROFILE_SYNC_CLEANUP_SCAN_LIMIT,
     PROFILE_SYNC_CLEANUP_DELETE_LIMIT,
+    PROFILE_SYNC_CLEANUP_TIME_BUDGET_MS,
     normalizeSyncCode,
     formatSyncCode,
     generateSyncCode,
