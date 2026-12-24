@@ -1,7 +1,9 @@
 const fs = require('fs');
 const http = require('http');
+const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const zlib = require('zlib');
 const puppeteer = require('puppeteer');
 const { toTmdbApiUrl } = require('./helpers/tmdb-proxy-shim');
 
@@ -159,6 +161,7 @@ async function runHandlerUnitTests() {
     try {
         await runExistingHandlerChecks();
         await runImdbEnrichmentUnitTests();
+        await runAsyncIndexPreloadUnitTests();
         await runRateLimitUnitTests();
         console.log('✓ Unit & handler tests passed.');
     } finally {
@@ -636,6 +639,132 @@ async function runImdbEnrichmentUnitTests() {
         }
     } finally {
         tmdbFunction._setIndexBufferForTests(null);
+    }
+}
+
+async function runAsyncIndexPreloadUnitTests() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'filmimnerede-tmdb-preload-'));
+    const indexPath = path.join(directory, 'imdb-ratings.bin.gz');
+    const missingPath = path.join(directory, 'missing.bin.gz');
+    const gzippedIndex = zlib.gzipSync(parseRatingsTsvToBinaryBuffer(
+        'tconst\taverageRating\tnumVotes\ntt0137523\t8.8\t1000\n'
+    ));
+    fs.writeFileSync(indexPath, gzippedIndex);
+
+    const originalStatSync = fs.statSync;
+    const originalReadFile = fs.promises.readFile;
+    let statSyncCalls = 0;
+    let readFileCalls = 0;
+
+    fs.statSync = (...args) => {
+        if (args[0] === indexPath || args[0] === missingPath) {
+            statSyncCalls += 1;
+        }
+        return originalStatSync(...args);
+    };
+    fs.promises.readFile = async (...args) => {
+        if (args[0] === indexPath || args[0] === missingPath) {
+            readFileCalls += 1;
+        }
+        return originalReadFile(...args);
+    };
+
+    try {
+        // 1) Detail path starts index preloading before upstream fetch completes
+        tmdbFunction._resetIndexCache();
+        tmdbFunction._setIndexPathForTests(indexPath);
+
+        let readFileCallsDuringFetch = -1;
+        const detailRes = await tmdbFunction.handler({
+            httpMethod: 'GET',
+            queryStringParameters: {
+                target: 'api',
+                path: '/3/movie/550?append_to_response=external_ids'
+            }
+        }, {
+            lookupImpl: async () => [{ address: '3.160.57.74', family: 4 }],
+            fetchImpl: async () => {
+                readFileCallsDuringFetch = readFileCalls;
+                return {
+                    status: 200,
+                    headers: { get: () => 'application/json' },
+                    arrayBuffer: async () => Buffer.from('{"id":550,"external_ids":{"imdb_id":"tt0137523"}}')
+                };
+            }
+        });
+        assert(detailRes.statusCode === 200, 'Detay isteği 200 dönmeli');
+        assert(readFileCallsDuringFetch === 1,
+            `IMDb indeksi upstream fetch tamamlanmadan önce ön yüklenmeliydi, readFileCalls=${readFileCallsDuringFetch}`);
+        const detailJson = JSON.parse(detailRes.body);
+        assert(detailJson.imdb_rating === '8.8' && detailJson.imdb_rating_source === 'imdb-dataset',
+            'Ön yüklenen indeksle detay yanıtı zenginleştirilmeli');
+        assert(statSyncCalls === 0, `Asenkron ön yükleme fs.statSync çağırmamalı, gelen: ${statSyncCalls}`);
+
+        // 2) Warm detail request uses cached buffer with zero readFile and zero statSync calls
+        const warmRes = await tmdbFunction.handler({
+            httpMethod: 'GET',
+            queryStringParameters: { target: 'api', path: '/3/movie/550' }
+        }, {
+            lookupImpl: async () => [{ address: '3.160.57.74', family: 4 }],
+            fetchImpl: async () => ({
+                status: 200,
+                headers: { get: () => 'application/json' },
+                arrayBuffer: async () => Buffer.from('{"id":550,"imdb_id":"tt0137523"}')
+            })
+        });
+        assert(warmRes.statusCode === 200 && JSON.parse(warmRes.body).imdb_rating === '8.8',
+            'Sıcak detay isteği önbellekteki indeksi kullanmalı');
+        assert(readFileCalls === 1, `Sıcak detay isteği dosyayı tekrar okumamalı, gelen: ${readFileCalls}`);
+        assert(statSyncCalls === 0, `Sıcak detay isteği fs.statSync çağırmamalı, gelen: ${statSyncCalls}`);
+
+        // 3) Non-detail API path does not trigger index preloading
+        tmdbFunction._resetIndexCache();
+        tmdbFunction._setIndexPathForTests(indexPath);
+        readFileCalls = 0;
+        const popularRes = await tmdbFunction.handler({
+            httpMethod: 'GET',
+            queryStringParameters: { target: 'api', path: '/3/movie/popular?language=tr-TR' }
+        }, {
+            lookupImpl: async () => [{ address: '3.160.57.74', family: 4 }],
+            fetchImpl: async () => ({
+                status: 200,
+                headers: { get: () => 'application/json' },
+                arrayBuffer: async () => Buffer.from('{"results":[]}')
+            })
+        });
+        assert(popularRes.statusCode === 200, 'Detay dışı istek 200 dönmeli');
+        assert(readFileCalls === 0, `Detay dışı istek IMDb indeksini yüklememeli, gelen: ${readFileCalls}`);
+
+        // 4) Failed upstream fetch with missing index never triggers unhandledRejection
+        const unhandled = [];
+        const onUnhandled = reason => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+        try {
+            tmdbFunction._resetIndexCache();
+            tmdbFunction._setIndexPathForTests(missingPath);
+            const failedRes = await tmdbFunction.handler({
+                httpMethod: 'GET',
+                queryStringParameters: { target: 'api', path: '/3/movie/550' }
+            }, {
+                lookupImpl: async () => [{ address: '3.160.57.74', family: 4 }],
+                fetchImpl: async () => {
+                    throw new Error('upstream down');
+                },
+                dohResolver: async () => null
+            });
+            await new Promise(resolve => setImmediate(resolve));
+            assert(failedRes.statusCode === 502, `Başarısız upstream 502 dönmeli, gelen: ${failedRes.statusCode}`);
+            assert(unhandled.length === 0, 'Eksik indeks ve başarısız upstream unhandledRejection üretmemeli');
+        } finally {
+            process.off('unhandledRejection', onUnhandled);
+        }
+    } finally {
+        fs.statSync = originalStatSync;
+        fs.promises.readFile = originalReadFile;
+        tmdbFunction._resetIndexCache();
+        tmdbFunction._setIndexBufferForTests(null);
+        fs.rmSync(indexPath, { force: true });
+        fs.rmdirSync(directory);
     }
 }
 
