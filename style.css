@@ -5312,7 +5312,7 @@ body.light-theme .external-import-candidate-option {
     box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
     display: grid;
     gap: 6px;
-    pointer-events: none;
+    pointer-events: auto;
 }
 
 .external-import-poster-preview[hidden] {
