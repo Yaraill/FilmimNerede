@@ -1931,6 +1931,153 @@ async function runAccessibilityTests() {
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
 
         // ==========================================
+        // TARGET SIZES, MOTION GUARDS & LANGUAGE TAGS
+        // ==========================================
+        console.log('\n--- Running Target Sizes, Motion Guards & Language Tags Verifications ---');
+
+        // 1. Header button target sizes (>= 44x44 CSS px)
+        await page.setViewport({ width: 1280, height: 800 });
+        await new Promise(r => setTimeout(r, 100));
+        const themeBtnTarget = await page.evaluate(() => {
+            const btn = document.getElementById('themeToggleBtn');
+            const rect = btn ? btn.getBoundingClientRect() : null;
+            return {
+                width: rect ? rect.width : 0,
+                height: rect ? rect.height : 0,
+                hasInlineStyle: btn ? btn.hasAttribute('style') : true
+            };
+        });
+        assert(
+            themeBtnTarget.width >= 44 && themeBtnTarget.height >= 44,
+            `Target Size FAILED: #themeToggleBtn measured ${themeBtnTarget.width}x${themeBtnTarget.height}px, expected >= 44x44px`
+        );
+        assert(!themeBtnTarget.hasInlineStyle, 'Target Size FAILED: #themeToggleBtn should not rely on inline style attribute');
+
+        await page.setViewport({ width: 375, height: 667 });
+        await new Promise(r => setTimeout(r, 100));
+        const menuToggleTarget = await page.evaluate(() => {
+            const btn = document.querySelector('.menu-toggle');
+            const rect = btn ? btn.getBoundingClientRect() : null;
+            return {
+                width: rect ? rect.width : 0,
+                height: rect ? rect.height : 0
+            };
+        });
+        assert(
+            menuToggleTarget.width >= 44 && menuToggleTarget.height >= 44,
+            `Target Size FAILED: .menu-toggle measured ${menuToggleTarget.width}x${menuToggleTarget.height}px, expected >= 44x44px`
+        );
+
+        await page.setViewport({ width: 1280, height: 800 });
+        await new Promise(r => setTimeout(r, 100));
+
+        // 2. Finite animation limits & #video-bg-container assistive/focus guards
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await new Promise(r => setTimeout(r, 100));
+        const locationAnim = await page.evaluate(() => {
+            const icon = document.querySelector('.location-icon');
+            if (!icon) return null;
+            const style = getComputedStyle(icon);
+            return {
+                duration: parseFloat(style.animationDuration) || 0,
+                iterations: style.animationIterationCount
+            };
+        });
+        assert(locationAnim !== null, 'Motion Guard FAILED: .location-icon not found');
+        assert(
+            locationAnim.iterations !== 'infinite' && (locationAnim.duration * Number(locationAnim.iterations)) <= 5,
+            `Motion Guard FAILED: .location-icon animation exceeds 5s (${locationAnim.duration}s x ${locationAnim.iterations})`
+        );
+
+        const videoBgAttrs = await page.evaluate(() => {
+            const el = document.getElementById('video-bg-container');
+            return {
+                exists: Boolean(el),
+                ariaHidden: el ? el.getAttribute('aria-hidden') : null,
+                inert: el ? el.hasAttribute('inert') : false
+            };
+        });
+        assert(videoBgAttrs.exists, 'Motion Guard FAILED: #video-bg-container not found');
+        assert(videoBgAttrs.ariaHidden === 'true', `Motion Guard FAILED: #video-bg-container aria-hidden is "${videoBgAttrs.ariaHidden}", expected "true"`);
+        assert(videoBgAttrs.inert, 'Motion Guard FAILED: #video-bg-container missing inert attribute');
+
+        // 3. IMAX SVG .pin-glow finite animation and prefers-reduced-motion guard
+        await page.evaluate(() => switchTab(null, 'imax'));
+        await page.waitForFunction(() => document.querySelector('#imax-map-container .pin-glow') !== null);
+        const pinGlowNormal = await page.evaluate(() => {
+            const pin = document.querySelector('#imax-map-container .pin-glow');
+            const style = getComputedStyle(pin);
+            return {
+                duration: parseFloat(style.animationDuration) || 0,
+                iterations: style.animationIterationCount
+            };
+        });
+        assert(
+            pinGlowNormal.iterations !== 'infinite' && (pinGlowNormal.duration * Number(pinGlowNormal.iterations)) <= 5,
+            `Motion Guard FAILED: .pin-glow animation exceeds 5s (${pinGlowNormal.duration}s x ${pinGlowNormal.iterations})`
+        );
+
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+        await new Promise(r => setTimeout(r, 100));
+
+        const reducedMotionState = await page.evaluate(() => {
+            const pin = document.querySelector('#imax-map-container .pin-glow');
+            const videoBg = document.getElementById('video-bg-container');
+            return {
+                pinAnimationName: pin ? getComputedStyle(pin).animationName : null,
+                videoBgDisplay: videoBg ? getComputedStyle(videoBg).display : null
+            };
+        });
+        assert(
+            reducedMotionState.pinAnimationName === 'none',
+            `Reduced Motion FAILED: .pin-glow animation-name is "${reducedMotionState.pinAnimationName}", expected "none"`
+        );
+        assert(
+            reducedMotionState.videoBgDisplay === 'none',
+            `Reduced Motion FAILED: .video-bg-container display is "${reducedMotionState.videoBgDisplay}", expected "none"`
+        );
+
+        // 4. Reduced motion skips mounting background YouTube iframe and keeps backdrop visible
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await page.evaluate(() => openDetails(101, 'movie'));
+        await page.waitForFunction(() => document.querySelector('#details-modal.active') !== null);
+        await new Promise(r => setTimeout(r, 350));
+
+        const reducedMotionVideoState = await page.evaluate(() => {
+            const iframe = document.querySelector('#video-bg-container iframe');
+            const backdrop = document.getElementById('details-backdrop');
+            return {
+                hasIframe: Boolean(iframe),
+                backdropDisplay: backdrop ? getComputedStyle(backdrop).display : null
+            };
+        });
+        assert(!reducedMotionVideoState.hasIframe, 'Reduced Motion FAILED: background YouTube iframe was mounted despite prefers-reduced-motion: reduce');
+        assert(
+            reducedMotionVideoState.backdropDisplay !== 'none',
+            `Reduced Motion FAILED: #details-backdrop display is "${reducedMotionVideoState.backdropDisplay}", expected visible backdrop`
+        );
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+        await page.emulateMediaFeatures([]);
+        await new Promise(r => setTimeout(r, 100));
+
+        // 5. Language of Parts: .tmdb-credit carries lang="en" on index.html and imax.html
+        const indexTmdbLang = await page.$eval('.tmdb-credit', el => el.getAttribute('lang'));
+        assert(indexTmdbLang === 'en', `Language Tag FAILED: index.html .tmdb-credit lang is "${indexTmdbLang}", expected "en"`);
+
+        const imaxTmdbLang = await page.evaluate(async () => {
+            const res = await fetch('/imax.html');
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const el = doc.querySelector('.tmdb-credit');
+            return el ? el.getAttribute('lang') : null;
+        });
+        assert(imaxTmdbLang === 'en', `Language Tag FAILED: imax.html .tmdb-credit lang is "${imaxTmdbLang}", expected "en"`);
+
+        console.log('[PASS] Target sizes (>=44x44px), motion/reduced-motion guards, and lang="en" tags verified');
+
+        // ==========================================
         // JOURNEY O: ZERO UNHANDLED PAGE ERRORS
         // ==========================================
         console.log('\n--- Running Journey O: Zero Unhandled Page Errors ---');
