@@ -371,6 +371,15 @@ async function runAccessibilityTests() {
                 return;
             }
 
+            if (url.includes('youtube-nocookie.com/embed/')) {
+                req.respond({
+                    status: 200,
+                    contentType: 'text/html; charset=utf-8',
+                    body: '<!DOCTYPE html><html lang="en"><body><button type="button" id="yt-play">Play Trailer</button></body></html>'
+                });
+                return;
+            }
+
             req.continue();
         });
 
@@ -547,13 +556,66 @@ async function runAccessibilityTests() {
 
         assert(await page.evaluate(() => document.getElementById('main-content').inert === true), 'Journey D FAILED: #main-content is not inert while details modal open');
 
+        // Inert background video iframe must stay out of the details modal focus trap
+        const addedBackgroundIframe = await page.evaluate(() => {
+            const container = document.getElementById('video-bg-container');
+            if (container.querySelector('iframe')) return false;
+            const iframe = document.createElement('iframe');
+            iframe.id = 'test-background-iframe';
+            iframe.title = 'Arka plan videosu';
+            container.appendChild(iframe);
+            return true;
+        });
+        await page.focus('#details-modal .close-btn');
+        await page.keyboard.down('Shift');
+        await page.keyboard.press('Tab');
+        await page.keyboard.up('Shift');
+        assert(
+            await page.evaluate(() => {
+                const active = document.activeElement;
+                return Boolean(active.closest('#details-modal .details-content')) && !active.matches('.close-btn');
+            }),
+            'Journey D FAILED: Shift+Tab from .close-btn did not wrap to the last real control of #details-modal'
+        );
+        await page.keyboard.press('Tab');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#details-modal .close-btn')),
+            'Journey D FAILED: Tab from the last real control did not wrap to .close-btn while a background iframe is mounted'
+        );
+        if (addedBackgroundIframe) {
+            await page.evaluate(() => document.getElementById('test-background-iframe').remove());
+        }
+
         await page.focus('.details-left button[onclick*="openTrailer"]');
         await page.keyboard.press('Enter');
 
         await page.waitForFunction(() => {
             const tm = document.getElementById('trailer-modal');
-            return tm && tm.classList.contains('active') && tm.getAttribute('aria-hidden') !== 'true' && tm.contains(document.activeElement);
+            const iframe = tm ? tm.querySelector('#video-container iframe') : null;
+            return tm && tm.classList.contains('active') && tm.getAttribute('aria-hidden') !== 'true' && tm.contains(document.activeElement) && iframe !== null;
         });
+
+        await page.waitForFunction(() => {
+            const iframe = document.querySelector('#trailer-modal #video-container iframe');
+            return iframe && iframe.offsetParent !== null;
+        });
+        // Wait deterministically for the mocked cross-origin iframe to load its focusable button
+        const trailerFrame = await (async () => {
+            const deadline = Date.now() + 5000;
+            while (Date.now() < deadline) {
+                const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed/'));
+                if (frame) return frame;
+                await new Promise((r) => setTimeout(r, 25));
+            }
+            return null;
+        })();
+        assert(trailerFrame !== null, 'Journey D FAILED: mocked trailer iframe frame did not attach');
+        await trailerFrame.waitForSelector('#yt-play');
+
+        assert(
+            await page.evaluate(() => document.getElementById('trailer-modal').getAttribute('aria-modal') === 'true'),
+            'Journey D FAILED: #trailer-modal should have aria-modal="true" when opened'
+        );
 
         const trailerComputedDisplay = await page.evaluate(() => getComputedStyle(document.getElementById('trailer-modal')).display);
         assert(trailerComputedDisplay === 'flex', `Journey D FAILED: #trailer-modal computed display is "${trailerComputedDisplay}", expected "flex"`);
@@ -564,14 +626,73 @@ async function runAccessibilityTests() {
         });
         assert(detailsUnderlaid, 'Journey D FAILED: #details-modal is not underlaid/inert while #trailer-modal is active');
 
-        for (let i = 0; i < 3; i++) {
-            await page.keyboard.press('Tab');
-            assert(await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)), 'Journey D FAILED: Tab escaped trailer modal trap');
-        }
+        // Verify Tab order inside #trailer-modal: .close-btn -> .pip-btn -> iframe
+        await page.focus('#trailer-modal .close-btn');
+        await page.keyboard.press('Tab');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#trailer-modal .pip-btn')),
+            'Journey D FAILED: Tab from .close-btn did not move focus to .pip-btn'
+        );
+        await page.keyboard.press('Tab');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#trailer-modal #video-container iframe')),
+            'Journey D FAILED: Tab from .pip-btn did not reach embedded iframe inside #trailer-modal'
+        );
+        assert(
+            await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)),
+            'Journey D FAILED: Tab escaped trailer modal trap'
+        );
+
+        // Verify Shift+Tab from .close-btn wraps to embedded iframe
+        await page.focus('#trailer-modal .close-btn');
         await page.keyboard.down('Shift');
         await page.keyboard.press('Tab');
         await page.keyboard.up('Shift');
-        assert(await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)), 'Journey D FAILED: Shift+Tab escaped trailer modal trap');
+        assert(
+            await page.evaluate(() => document.activeElement === document.querySelector('#trailer-modal #video-container iframe')),
+            'Journey D FAILED: Shift+Tab from .close-btn did not wrap focus to embedded iframe inside #trailer-modal'
+        );
+        assert(
+            await page.evaluate(() => document.getElementById('trailer-modal').contains(document.activeElement)),
+            'Journey D FAILED: Shift+Tab escaped trailer modal trap'
+        );
+
+        // Verify PiP mode toggles aria-modal="false" and restores aria-modal="true" on exit
+        await page.focus('#trailer-modal .pip-btn');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => {
+            const tm = document.getElementById('trailer-modal');
+            return tm && tm.classList.contains('pip-mode');
+        });
+        assert(
+            await page.evaluate(() => {
+                const tm = document.getElementById('trailer-modal');
+                const dm = document.getElementById('details-modal');
+                return tm.getAttribute('aria-modal') === 'false' && dm.inert === false;
+            }),
+            'Journey D FAILED: entering PiP mode did not set aria-modal="false" and un-inert background modal'
+        );
+
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => {
+            const tm = document.getElementById('trailer-modal');
+            return tm && !tm.classList.contains('pip-mode');
+        });
+        assert(
+            await page.evaluate(() => {
+                const tm = document.getElementById('trailer-modal');
+                const dm = document.getElementById('details-modal');
+                return tm.getAttribute('aria-modal') === 'true' && dm.inert === true;
+            }),
+            'Journey D FAILED: exiting PiP mode did not restore aria-modal="true" and inert state'
+        );
+
+        // Enter PiP mode again and close directly from PiP mode to verify aria-modal resets to "true"
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => {
+            const tm = document.getElementById('trailer-modal');
+            return tm && tm.classList.contains('pip-mode') && tm.getAttribute('aria-modal') === 'false';
+        });
 
         await page.focus('#trailer-modal .close-btn');
         await page.keyboard.press('Enter');
@@ -580,7 +701,9 @@ async function runAccessibilityTests() {
             const dm = document.getElementById('details-modal');
             return tm &&
                 !tm.classList.contains('active') &&
+                !tm.classList.contains('pip-mode') &&
                 tm.getAttribute('aria-hidden') === 'true' &&
+                tm.getAttribute('aria-modal') === 'true' &&
                 dm &&
                 dm.classList.contains('active') &&
                 !dm.classList.contains('modal-underlay') &&
@@ -1929,6 +2052,466 @@ async function runAccessibilityTests() {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.getElementById('external-import-modal')?.classList.contains('active'));
         console.log('[PASS] Blocker 5: Hidden import file inputs excluded from tab order, buttons remain wired, and import progress bar exposes accessible name');
+
+        // ==========================================
+        // REFLOW & RESIZE TEXT: NAVBAR WRAPPING & AUTO-FIT PROVIDER GRID
+        // ==========================================
+        console.log('\n--- Running Reflow & Resize Text Checks (WCAG 1.4.4 / 1.4.10) ---');
+
+        // 1. 200% text resize (32px root font size) at 1280x800 and 1440x800
+        for (const width of [1280, 1440]) {
+            await page.setViewport({ width, height: 800 });
+            await page.evaluate(() => {
+                document.documentElement.style.fontSize = '32px';
+            });
+            const navBounds = await page.evaluate(() => {
+                const vw = window.innerWidth;
+                const items = Array.from(document.querySelectorAll('#nav-links a, #themeToggleBtn'));
+                return {
+                    vw,
+                    scrollWidth: document.documentElement.scrollWidth,
+                    items: items.map(el => {
+                        const rect = el.getBoundingClientRect();
+                        return {
+                            label: (el.textContent || el.getAttribute('aria-label') || el.id).trim(),
+                            left: rect.left,
+                            right: rect.right,
+                            width: rect.width,
+                            height: rect.height
+                        };
+                    })
+                };
+            });
+            assert(navBounds.items.length === 7, `Resize Text (${width}px) FAILED: expected 7 navbar controls, found ${navBounds.items.length}`);
+            for (const item of navBounds.items) {
+                assert(
+                    item.left >= -0.5 && item.right <= navBounds.vw + 0.5 && item.width > 0 && item.height > 0,
+                    `Resize Text (${width}px 200%) FAILED: "${item.label}" clipped outside viewport [0, ${navBounds.vw}] (left=${item.left.toFixed(1)}, right=${item.right.toFixed(1)})`
+                );
+            }
+        }
+        await page.evaluate(() => {
+            document.documentElement.style.fontSize = '';
+        });
+
+        // 2. 769x800 at 100% text size: #themeToggleBtn and all nav links stay inside viewport
+        await page.setViewport({ width: 769, height: 800 });
+        const narrowDesktopNav = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const items = Array.from(document.querySelectorAll('#nav-links a, #themeToggleBtn'));
+            return {
+                vw,
+                items: items.map(el => {
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        label: (el.textContent || el.getAttribute('aria-label') || el.id).trim(),
+                        left: rect.left,
+                        right: rect.right,
+                        width: rect.width
+                    };
+                })
+            };
+        });
+        for (const item of narrowDesktopNav.items) {
+            assert(
+                item.left >= -0.5 && item.right <= narrowDesktopNav.vw + 0.5 && item.width > 0,
+                `Reflow (769px) FAILED: "${item.label}" clipped outside viewport [0, ${narrowDesktopNav.vw}] (left=${item.left.toFixed(1)}, right=${item.right.toFixed(1)})`
+            );
+        }
+
+        // 3. Short/zoomed viewport unsticks .navbar
+        await page.setViewport({ width: 1280, height: 500 });
+        const shortViewportNavPos = await page.$eval('.navbar', el => getComputedStyle(el).position);
+        assert(shortViewportNavPos === 'static', `Reflow (short viewport) FAILED: expected .navbar position "static", got "${shortViewportNavPos}"`);
+
+        // 4. Desktop (1280x800) platform tab: 5-column provider grid & sequential keyboard focus order
+        await page.setViewport({ width: 1280, height: 800 });
+        await page.evaluate(() => switchTab(null, 'platform'));
+        await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
+
+        const desktopProviderRows = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('.provider-logos-filter .provider-filter-btn'));
+            const rows = new Map();
+            for (const btn of btns) {
+                const top = Math.round(btn.getBoundingClientRect().top);
+                rows.set(top, (rows.get(top) || 0) + 1);
+            }
+            return Array.from(rows.values());
+        });
+        assert(
+            desktopProviderRows.length === 2 && desktopProviderRows[0] === 5 && desktopProviderRows[1] === 5,
+            `Desktop provider grid FAILED: expected 2 rows of 5 columns, got ${JSON.stringify(desktopProviderRows)}`
+        );
+
+        // Keyboard focus order from .logo -> #nav-links -> #themeToggleBtn
+        await page.focus('.navbar .logo');
+        const expectedNavFocus = [
+            'Şu An Vizyonda',
+            'Yakında Vizyonda',
+            'Nerede İzlerim?',
+            'Profilim',
+            'Oyunlar 🎲',
+            'IMAX',
+            'themeToggleBtn'
+        ];
+        const actualNavFocus = [];
+        for (let i = 0; i < expectedNavFocus.length; i++) {
+            await page.keyboard.press('Tab');
+            const focused = await page.evaluate(() => {
+                const el = document.activeElement;
+                return el?.id === 'themeToggleBtn' ? 'themeToggleBtn' : (el?.textContent || '').trim();
+            });
+            actualNavFocus.push(focused);
+        }
+        assert(
+            JSON.stringify(actualNavFocus) === JSON.stringify(expectedNavFocus),
+            `Keyboard nav focus order FAILED: expected ${JSON.stringify(expectedNavFocus)}, got ${JSON.stringify(actualNavFocus)}`
+        );
+
+        // Keyboard focus order across all 10 .provider-filter-btn controls
+        await page.focus('.provider-logos-filter .provider-filter-btn');
+        const focusedProviderIds = [await page.evaluate(() => document.activeElement?.id || '')];
+        for (let i = 1; i < 10; i++) {
+            await page.keyboard.press('Tab');
+            focusedProviderIds.push(await page.evaluate(() => document.activeElement?.id || ''));
+        }
+        const expectedProviderIds = await page.$$eval('.provider-logos-filter .provider-filter-btn', els => els.map(e => e.id));
+        assert(
+            JSON.stringify(focusedProviderIds) === JSON.stringify(expectedProviderIds),
+            `Keyboard provider focus order FAILED: expected ${JSON.stringify(expectedProviderIds)}, got ${JSON.stringify(focusedProviderIds)}`
+        );
+
+        // 5. 320x568 mobile reflow in platform tab: no clipped provider logos & no horizontal page scroll
+        await page.setViewport({ width: 320, height: 568 });
+        const mobileProviderState = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const docScrollWidth = document.documentElement.scrollWidth;
+            const btns = Array.from(document.querySelectorAll('.provider-logos-filter .provider-filter-btn')).map(btn => {
+                const img = btn.querySelector('img');
+                const btnRect = btn.getBoundingClientRect();
+                const imgRect = img.getBoundingClientRect();
+                return {
+                    id: btn.id,
+                    scrollWidth: btn.scrollWidth,
+                    clientWidth: btn.clientWidth,
+                    left: btnRect.left,
+                    right: btnRect.right,
+                    imgWidth: imgRect.width
+                };
+            });
+            return { vw, docScrollWidth, btns };
+        });
+        assert(
+            mobileProviderState.docScrollWidth <= mobileProviderState.vw,
+            `Reflow (320px) FAILED: horizontal page overflow detected (scrollWidth=${mobileProviderState.docScrollWidth}, vw=${mobileProviderState.vw})`
+        );
+        assert(mobileProviderState.btns.length === 10, `Reflow (320px) FAILED: expected 10 provider buttons, got ${mobileProviderState.btns.length}`);
+        for (const btn of mobileProviderState.btns) {
+            assert(
+                btn.scrollWidth <= btn.clientWidth,
+                `Reflow (320px) FAILED: #${btn.id} clipped horizontally (scrollWidth=${btn.scrollWidth}, clientWidth=${btn.clientWidth})`
+            );
+            assert(
+                btn.imgWidth >= 35.5 && btn.left >= -0.5 && btn.right <= mobileProviderState.vw + 0.5,
+                `Reflow (320px) FAILED: #${btn.id} logo/bounds invalid (imgWidth=${btn.imgWidth.toFixed(1)}, left=${btn.left.toFixed(1)}, right=${btn.right.toFixed(1)})`
+            );
+        }
+
+        await page.setViewport({ width: 1280, height: 800 });
+        console.log('[PASS] Reflow & Resize Text: Navbar wraps cleanly at 200% text/769px, unsticks on short viewports, and provider grid auto-fits at 320px without clipping');
+
+        // ==========================================
+        // TARGET SIZES, MOTION GUARDS & LANGUAGE TAGS
+        // ==========================================
+        console.log('\n--- Running Target Sizes, Motion Guards & Language Tags Verifications ---');
+
+        // 1. Header button target sizes (>= 44x44 CSS px)
+        await page.setViewport({ width: 1280, height: 800 });
+        await new Promise(r => setTimeout(r, 100));
+        const themeBtnTarget = await page.evaluate(() => {
+            const btn = document.getElementById('themeToggleBtn');
+            const rect = btn ? btn.getBoundingClientRect() : null;
+            return {
+                width: rect ? rect.width : 0,
+                height: rect ? rect.height : 0,
+                hasInlineStyle: btn ? btn.hasAttribute('style') : true
+            };
+        });
+        assert(
+            themeBtnTarget.width >= 44 && themeBtnTarget.height >= 44,
+            `Target Size FAILED: #themeToggleBtn measured ${themeBtnTarget.width}x${themeBtnTarget.height}px, expected >= 44x44px`
+        );
+        assert(!themeBtnTarget.hasInlineStyle, 'Target Size FAILED: #themeToggleBtn should not rely on inline style attribute');
+
+        await page.setViewport({ width: 375, height: 667 });
+        await new Promise(r => setTimeout(r, 100));
+        const menuToggleTarget = await page.evaluate(() => {
+            const btn = document.querySelector('.menu-toggle');
+            const rect = btn ? btn.getBoundingClientRect() : null;
+            return {
+                width: rect ? rect.width : 0,
+                height: rect ? rect.height : 0
+            };
+        });
+        assert(
+            menuToggleTarget.width >= 44 && menuToggleTarget.height >= 44,
+            `Target Size FAILED: .menu-toggle measured ${menuToggleTarget.width}x${menuToggleTarget.height}px, expected >= 44x44px`
+        );
+
+        await page.setViewport({ width: 1280, height: 800 });
+        await new Promise(r => setTimeout(r, 100));
+
+        // 2. Finite animation limits & #video-bg-container assistive/focus guards
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await new Promise(r => setTimeout(r, 100));
+        const locationAnim = await page.evaluate(() => {
+            const icon = document.querySelector('.location-icon');
+            if (!icon) return null;
+            const style = getComputedStyle(icon);
+            return {
+                duration: parseFloat(style.animationDuration) || 0,
+                iterations: style.animationIterationCount
+            };
+        });
+        assert(locationAnim !== null, 'Motion Guard FAILED: .location-icon not found');
+        assert(
+            locationAnim.iterations !== 'infinite' && (locationAnim.duration * Number(locationAnim.iterations)) <= 5,
+            `Motion Guard FAILED: .location-icon animation exceeds 5s (${locationAnim.duration}s x ${locationAnim.iterations})`
+        );
+
+        const videoBgAttrs = await page.evaluate(() => {
+            const el = document.getElementById('video-bg-container');
+            return {
+                exists: Boolean(el),
+                ariaHidden: el ? el.getAttribute('aria-hidden') : null,
+                inert: el ? el.hasAttribute('inert') : false
+            };
+        });
+        assert(videoBgAttrs.exists, 'Motion Guard FAILED: #video-bg-container not found');
+        assert(videoBgAttrs.ariaHidden === 'true', `Motion Guard FAILED: #video-bg-container aria-hidden is "${videoBgAttrs.ariaHidden}", expected "true"`);
+        assert(videoBgAttrs.inert, 'Motion Guard FAILED: #video-bg-container missing inert attribute');
+
+        // 3. IMAX SVG .pin-glow finite animation and prefers-reduced-motion guard
+        await page.evaluate(() => switchTab(null, 'imax'));
+        await page.waitForFunction(() => document.querySelector('#imax-map-container .pin-glow') !== null);
+        const pinGlowNormal = await page.evaluate(() => {
+            const pin = document.querySelector('#imax-map-container .pin-glow');
+            const style = getComputedStyle(pin);
+            return {
+                duration: parseFloat(style.animationDuration) || 0,
+                iterations: style.animationIterationCount
+            };
+        });
+        assert(
+            pinGlowNormal.iterations !== 'infinite' && (pinGlowNormal.duration * Number(pinGlowNormal.iterations)) <= 5,
+            `Motion Guard FAILED: .pin-glow animation exceeds 5s (${pinGlowNormal.duration}s x ${pinGlowNormal.iterations})`
+        );
+
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+        await new Promise(r => setTimeout(r, 100));
+
+        const reducedMotionState = await page.evaluate(() => {
+            const pin = document.querySelector('#imax-map-container .pin-glow');
+            const videoBg = document.getElementById('video-bg-container');
+            return {
+                pinAnimationName: pin ? getComputedStyle(pin).animationName : null,
+                videoBgDisplay: videoBg ? getComputedStyle(videoBg).display : null
+            };
+        });
+        assert(
+            reducedMotionState.pinAnimationName === 'none',
+            `Reduced Motion FAILED: .pin-glow animation-name is "${reducedMotionState.pinAnimationName}", expected "none"`
+        );
+        assert(
+            reducedMotionState.videoBgDisplay === 'none',
+            `Reduced Motion FAILED: .video-bg-container display is "${reducedMotionState.videoBgDisplay}", expected "none"`
+        );
+
+        // 4. Reduced motion skips mounting background YouTube iframe and keeps backdrop visible
+        await page.evaluate(() => switchTab(null, 'now-playing'));
+        await page.evaluate(() => openDetails(101, 'movie'));
+        await page.waitForFunction(() => document.querySelector('#details-modal.active') !== null);
+        await new Promise(r => setTimeout(r, 350));
+
+        const reducedMotionVideoState = await page.evaluate(() => {
+            const iframe = document.querySelector('#video-bg-container iframe');
+            const backdrop = document.getElementById('details-backdrop');
+            return {
+                hasIframe: Boolean(iframe),
+                backdropDisplay: backdrop ? getComputedStyle(backdrop).display : null
+            };
+        });
+        assert(!reducedMotionVideoState.hasIframe, 'Reduced Motion FAILED: background YouTube iframe was mounted despite prefers-reduced-motion: reduce');
+        assert(
+            reducedMotionVideoState.backdropDisplay !== 'none',
+            `Reduced Motion FAILED: #details-backdrop display is "${reducedMotionVideoState.backdropDisplay}", expected visible backdrop`
+        );
+
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
+        await page.emulateMediaFeatures([]);
+        await new Promise(r => setTimeout(r, 100));
+
+        // 5. Language of Parts: .tmdb-credit carries lang="en" on index.html and imax.html
+        const indexTmdbLang = await page.$eval('.tmdb-credit', el => el.getAttribute('lang'));
+        assert(indexTmdbLang === 'en', `Language Tag FAILED: index.html .tmdb-credit lang is "${indexTmdbLang}", expected "en"`);
+
+        const imaxTmdbLang = await page.evaluate(async () => {
+            const res = await fetch('/imax.html');
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const el = doc.querySelector('.tmdb-credit');
+            return el ? el.getAttribute('lang') : null;
+        });
+        assert(imaxTmdbLang === 'en', `Language Tag FAILED: imax.html .tmdb-credit lang is "${imaxTmdbLang}", expected "en"`);
+
+        console.log('[PASS] Target sizes (>=44x44px), motion/reduced-motion guards, and lang="en" tags verified');
+
+        // ==========================================
+        // FORM VALIDATION ARIA HELPER (WCAG 3.3.1 & 4.1.2)
+        // ==========================================
+        console.log('\n--- Running Form Validation ARIA Checks ---');
+
+        const helperTokenResult = await page.evaluate(() => {
+            const helper = window.FormValidationAria;
+            const input = document.getElementById('yearFromInput');
+            const errEl = document.getElementById('yearFilterError');
+            input.setAttribute('aria-describedby', 'existing-hint');
+            helper.setInvalid(input, errEl, 'Test error', { toggleHidden: true });
+            const duringInvalid = {
+                invalid: input.getAttribute('aria-invalid'),
+                describedBy: input.getAttribute('aria-describedby'),
+                errText: errEl.textContent,
+                errHidden: errEl.hidden
+            };
+            helper.clearInvalid(input, errEl, { clearMessage: true, toggleHidden: true });
+            const afterClear = {
+                invalid: input.getAttribute('aria-invalid'),
+                describedBy: input.getAttribute('aria-describedby'),
+                errText: errEl.textContent,
+                errHidden: errEl.hidden
+            };
+            input.removeAttribute('aria-describedby');
+            return { hasHelper: Boolean(helper), duringInvalid, afterClear };
+        });
+        assert(helperTokenResult.hasHelper, 'FormValidationAria helper must be exposed on window');
+        assert(helperTokenResult.duringInvalid.invalid === 'true', 'FormValidationAria.setInvalid must set aria-invalid="true"');
+        assert(helperTokenResult.duringInvalid.describedBy === 'existing-hint yearFilterError', `Expected token-preserving aria-describedby, got "${helperTokenResult.duringInvalid.describedBy}"`);
+        assert(helperTokenResult.afterClear.invalid === null, 'FormValidationAria.clearInvalid must remove aria-invalid');
+        assert(helperTokenResult.afterClear.describedBy === 'existing-hint', `Expected unrelated aria-describedby token to remain, got "${helperTokenResult.afterClear.describedBy}"`);
+        assert(helperTokenResult.afterClear.errHidden === true, 'FormValidationAria.clearInvalid must hide error element when toggleHidden is true');
+
+        const yearValidationStates = await page.evaluate(() => {
+            const fromInput = document.getElementById('yearFromInput');
+            const toInput = document.getElementById('yearToInput');
+            const errEl = document.getElementById('yearFilterError');
+            const readState = () => ({
+                fromInvalid: fromInput.getAttribute('aria-invalid'),
+                fromDescribedBy: fromInput.getAttribute('aria-describedby'),
+                toInvalid: toInput.getAttribute('aria-invalid'),
+                toDescribedBy: toInput.getAttribute('aria-describedby'),
+                errHidden: errEl.hidden,
+                errText: errEl.textContent
+            });
+
+            fromInput.value = '99';
+            toInput.value = '2020';
+            applyCustomYearFilterFromInputs();
+            const invalidFromOnly = readState();
+
+            fromInput.value = '2020';
+            toInput.value = '1800';
+            applyCustomYearFilterFromInputs();
+            const invalidToOnly = readState();
+
+            fromInput.value = '1800';
+            toInput.value = '2099';
+            applyCustomYearFilterFromInputs();
+            const invalidBoth = readState();
+
+            fromInput.dispatchEvent(new Event('input', { bubbles: true }));
+            const afterInputClear = readState();
+
+            fromInput.value = 'abc';
+            toInput.value = '';
+            applyCustomYearFilterFromInputs();
+            const beforeClearBtn = readState();
+
+            document.getElementById('yearRangeClearBtn').click();
+            const afterClearBtn = readState();
+
+            return { invalidFromOnly, invalidToOnly, invalidBoth, afterInputClear, beforeClearBtn, afterClearBtn };
+        });
+
+        assert(yearValidationStates.invalidFromOnly.fromInvalid === 'true', 'Invalid #yearFromInput must set aria-invalid="true"');
+        assert(yearValidationStates.invalidFromOnly.fromDescribedBy === 'yearFilterError', 'Invalid #yearFromInput must set aria-describedby="yearFilterError"');
+        assert(yearValidationStates.invalidFromOnly.toInvalid === null, 'Valid #yearToInput must not have aria-invalid');
+        assert(yearValidationStates.invalidFromOnly.errHidden === false, '#yearFilterError must be visible for invalid #yearFromInput');
+        assert(yearValidationStates.invalidFromOnly.errText.includes('Başlangıç') && !yearValidationStates.invalidFromOnly.errText.includes('Bitiş'), `Error must name only Başlangıç, got: "${yearValidationStates.invalidFromOnly.errText}"`);
+
+        assert(yearValidationStates.invalidToOnly.toInvalid === 'true', 'Invalid #yearToInput must set aria-invalid="true"');
+        assert(yearValidationStates.invalidToOnly.toDescribedBy === 'yearFilterError', 'Invalid #yearToInput must set aria-describedby="yearFilterError"');
+        assert(yearValidationStates.invalidToOnly.fromInvalid === null, 'Valid #yearFromInput must not have aria-invalid');
+        assert(yearValidationStates.invalidToOnly.errText.includes('Bitiş') && !yearValidationStates.invalidToOnly.errText.includes('Başlangıç'), `Error must name only Bitiş, got: "${yearValidationStates.invalidToOnly.errText}"`);
+
+        assert(yearValidationStates.invalidBoth.fromInvalid === 'true' && yearValidationStates.invalidBoth.toInvalid === 'true', 'Both invalid year inputs must set aria-invalid="true"');
+        assert(yearValidationStates.invalidBoth.fromDescribedBy === 'yearFilterError' && yearValidationStates.invalidBoth.toDescribedBy === 'yearFilterError', 'Both invalid year inputs must reference yearFilterError');
+        assert(yearValidationStates.invalidBoth.errText.includes('Başlangıç') && yearValidationStates.invalidBoth.errText.includes('Bitiş'), `Error must name both Başlangıç and Bitiş, got: "${yearValidationStates.invalidBoth.errText}"`);
+
+        assert(yearValidationStates.afterInputClear.fromInvalid === null && yearValidationStates.afterInputClear.toInvalid === null, 'Typing in year input must clear aria-invalid');
+        assert(yearValidationStates.afterInputClear.fromDescribedBy === null && yearValidationStates.afterInputClear.toDescribedBy === null, 'Typing in year input must remove yearFilterError from aria-describedby');
+        assert(yearValidationStates.afterInputClear.errHidden === true, 'Typing in year input must hide #yearFilterError');
+
+        assert(yearValidationStates.beforeClearBtn.fromInvalid === 'true', 'Expected invalid state before clear button');
+        assert(yearValidationStates.afterClearBtn.fromInvalid === null && yearValidationStates.afterClearBtn.fromDescribedBy === null && yearValidationStates.afterClearBtn.errHidden === true, 'Clicking #yearRangeClearBtn must clear ARIA state and hide #yearFilterError');
+
+        const syncValidationStates = await page.evaluate(async () => {
+            openProfileSyncModal();
+            const input = document.getElementById('profile-sync-code-input');
+            const status = document.getElementById('profile-sync-status');
+            const readState = () => ({
+                invalid: input.getAttribute('aria-invalid'),
+                describedBy: input.getAttribute('aria-describedby'),
+                statusState: status.dataset.state || '',
+                statusText: status.textContent || ''
+            });
+
+            input.value = '123';
+            await redeemProfileSyncCode();
+            const afterInvalidFormat = readState();
+
+            input.value = '1234';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            const afterInputEdit = readState();
+
+            input.value = 'BAD';
+            await redeemProfileSyncCode();
+            const beforeReopen = readState();
+
+            closeProfileSyncModal(null, true);
+            openProfileSyncModal();
+            const afterReopen = readState();
+
+            lastGeneratedSyncCode = '';
+            await copyProfileSyncCode();
+            const afterNonInputError = readState();
+
+            closeProfileSyncModal(null, true);
+            return { afterInvalidFormat, afterInputEdit, beforeReopen, afterReopen, afterNonInputError };
+        });
+
+        assert(syncValidationStates.afterInvalidFormat.invalid === 'true', 'Invalid sync code must set aria-invalid="true"');
+        assert(syncValidationStates.afterInvalidFormat.describedBy === 'profile-sync-status', 'Invalid sync code must set aria-describedby="profile-sync-status"');
+        assert(syncValidationStates.afterInvalidFormat.statusState === 'error', 'Invalid sync code must set status state to error');
+
+        assert(syncValidationStates.afterInputEdit.invalid === null && syncValidationStates.afterInputEdit.describedBy === null, 'Editing #profile-sync-code-input must clear ARIA invalid attributes');
+
+        assert(syncValidationStates.beforeReopen.invalid === 'true', 'Expected invalid state before reopening modal');
+        assert(syncValidationStates.afterReopen.invalid === null && syncValidationStates.afterReopen.describedBy === null, 'Reopening #profile-sync-modal must clear ARIA invalid attributes');
+
+        assert(syncValidationStates.afterNonInputError.statusState === 'error', 'Non-input copy error must report error status');
+        assert(syncValidationStates.afterNonInputError.invalid === null, 'Non-input error must not mark #profile-sync-code-input invalid');
+        console.log('[PASS] Form Validation ARIA Helper: Year range filter and profile sync modal expose and clear aria-invalid/aria-describedby properly');
 
         // ==========================================
         // BLOCKER 6: PER-VIEW H1 HEADINGS & SEMANTIC LANDMARKS

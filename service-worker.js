@@ -1,4 +1,4 @@
-const CACHE_NAME = 'filmimnerede-v143';
+const CACHE_NAME = 'filmimnerede-v142';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -10,15 +10,15 @@ const ASSETS_TO_CACHE = [
   '/js/runtime/router.js?v=12',
   '/js/runtime/shared-ui.js?v=20',
   '/js/runtime/providers.js?v=10',
-  '/js/runtime/platform.js?v=16',
+  '/js/runtime/platform.js?v=17',
   '/js/runtime/search.js?v=8',
-  '/js/runtime/movie.js?v=21',
+  '/js/runtime/movie.js?v=22',
   '/js/runtime/actor.js?v=15',
-  '/js/runtime/home.js?v=17',
-  '/js/runtime/profile.js?v=31',
-  '/js/runtime/importer.js?v=6',
+  '/js/runtime/home.js?v=16',
+  '/js/runtime/profile.js?v=30',
+  '/js/runtime/importer.js?v=7',
   '/js/runtime/misc.js?v=16',
-  '/app.js?v=83',
+  '/app.js?v=84',
   '/turkey-inline.svg',
   '/assets/placeholder.svg',
   '/assets/icons/icon-192.png',

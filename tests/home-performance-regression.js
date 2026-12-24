@@ -798,6 +798,372 @@ async function runTest() {
             `Uncaught page errors:\n${pageErrors.join('\n')}`
         );
 
+        // -------------------------------------------------
+        // Cold / load at 1440x900:
+        // - <= 12 TMDB requests on empty cache before scroll
+        // - 0 /watch/providers requests before scroll
+        // - 0 /trending/all/week requests on /
+        // - 3 /person/popular requests (early-stop at 20 actors)
+        // - 6 /collection/{id} requests until user interaction
+        // - Repeat / visit within 24h: 0 /genre/*/list and <= 10 requests
+        // -------------------------------------------------
+        const coldContext = await browser.createBrowserContext();
+        const coldPage = await coldContext.newPage();
+        await coldPage.setViewport({ width: 1440, height: 900 });
+
+        const coldPageErrors = [];
+        coldPage.on('pageerror', error => {
+            coldPageErrors.push(String(error));
+        });
+
+        await coldPage.setBypassServiceWorker(true);
+        await coldPage.setRequestInterception(true);
+
+        const coldCounts = {
+            totalTmdb: 0,
+            genres: 0,
+            nowPlaying: 0,
+            providers: 0,
+            top10: 0,
+            actors: 0,
+            collections: 0
+        };
+
+        const resetColdCounts = () => {
+            Object.keys(coldCounts).forEach(key => {
+                coldCounts[key] = 0;
+            });
+        };
+
+        coldPage.on('request', request => {
+            const url = toTmdbApiUrl(request.url());
+
+            const respondJson = body =>
+                request.respond({
+                    status: 200,
+                    headers: { 'Access-Control-Allow-Origin': '*' },
+                    contentType: 'application/json',
+                    body: JSON.stringify(body)
+                });
+
+            if (request.method() === 'OPTIONS') {
+                request.respond({
+                    status: 200,
+                    headers: {
+                        'Access-Control-Allow-Origin': '*',
+                        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+                        'Access-Control-Allow-Headers': '*'
+                    }
+                });
+                return;
+            }
+
+            if (url.includes('api.themoviedb.org')) {
+                coldCounts.totalTmdb++;
+
+                if (url.includes('/genre/movie/list')) {
+                    coldCounts.genres++;
+                    respondJson({
+                        genres: [
+                            { id: 28, name: 'Aksiyon' },
+                            { id: 18, name: 'Dram' }
+                        ]
+                    }).catch(() => {});
+                    return;
+                }
+
+                if (url.includes('/genre/tv/list')) {
+                    coldCounts.genres++;
+                    respondJson({
+                        genres: [
+                            { id: 10765, name: 'Bilim Kurgu & Fantazi' },
+                            { id: 18, name: 'Dram' }
+                        ]
+                    }).catch(() => {});
+                    return;
+                }
+
+                if (url.includes('/movie/now_playing')) {
+                    coldCounts.nowPlaying++;
+                    const results = Array.from({ length: 20 }, (_, i) => ({
+                        id: 5001 + i,
+                        title: `Vizyon Film ${i + 1}`,
+                        poster_path: null,
+                        backdrop_path: null,
+                        overview: 'Test film özeti',
+                        release_date: '2026-01-15',
+                        vote_average: 7.5,
+                        genre_ids: [28]
+                    }));
+                    respondJson({ page: 1, total_pages: 1, results }).catch(() => {});
+                    return;
+                }
+
+                if (/\/movie\/\d+\/watch\/providers/.test(url)) {
+                    coldCounts.providers++;
+                    respondJson({
+                        results: {
+                            TR: {
+                                flatrate: [
+                                    {
+                                        provider_id: 8,
+                                        provider_name: 'Netflix',
+                                        logo_path: '/netflix.jpg'
+                                    }
+                                ]
+                            }
+                        }
+                    }).catch(() => {});
+                    return;
+                }
+
+                if (url.includes('/trending/all/week')) {
+                    coldCounts.top10++;
+                    const results = Array.from({ length: 10 }, (_, i) => ({
+                        id: 7001 + i,
+                        media_type: 'movie',
+                        title: `Top 10 Film ${i + 1}`,
+                        poster_path: null,
+                        backdrop_path: null,
+                        overview: 'Top 10 test özeti',
+                        release_date: '2026-01-10',
+                        vote_average: 8.1,
+                        genre_ids: [18]
+                    }));
+                    respondJson({ page: 1, total_pages: 1, results }).catch(() => {});
+                    return;
+                }
+
+                if (url.includes('/person/popular')) {
+                    coldCounts.actors++;
+                    const parsedUrl = new URL(url);
+                    const pageNumber = Number(parsedUrl.searchParams.get('page')) || 1;
+                    const labels = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta'];
+                    const pageLabel = labels[pageNumber - 1] || 'Extra';
+                    const results = Array.from({ length: 8 }, (_, index) => ({
+                        id: pageNumber * 100 + index + 1,
+                        name: `Actor ${pageLabel} ${labels[index] || 'One'}`,
+                        adult: false,
+                        known_for_department: 'Acting',
+                        popularity: 100 - index,
+                        profile_path: '/actor.jpg',
+                        known_for: [
+                            {
+                                id: pageNumber * 1000 + index,
+                                adult: false,
+                                vote_count: 1000,
+                                original_language: 'en'
+                            }
+                        ]
+                    }));
+                    respondJson({ results }).catch(() => {});
+                    return;
+                }
+
+                const collectionMatch = url.match(/\/collection\/(\d+)/);
+                if (collectionMatch) {
+                    coldCounts.collections++;
+                    const collectionId = Number(collectionMatch[1]);
+                    respondJson({
+                        id: collectionId,
+                        name: `Collection ${collectionId}`,
+                        backdrop_path: null,
+                        poster_path: null,
+                        parts: [
+                            {
+                                id: 2000000 + collectionId,
+                                title: `Movie ${collectionId}`,
+                                poster_path: null,
+                                backdrop_path: null,
+                                overview: '',
+                                release_date: '2020-01-01',
+                                vote_average: 7.4,
+                                genre_ids: []
+                            }
+                        ]
+                    }).catch(() => {});
+                    return;
+                }
+
+                respondJson({ results: [], genres: [] }).catch(() => {});
+                return;
+            }
+
+            if (url.startsWith(localOrigin)) {
+                request.continue();
+                return;
+            }
+
+            request.abort().catch(() => {});
+        });
+
+        await coldPage.goto(`${localOrigin}/`, {
+            waitUntil: 'domcontentloaded',
+            timeout: 30000
+        });
+
+        await coldPage.waitForFunction(
+            () =>
+                document.querySelectorAll('#now-playing-grid .movie-card:not(.skeleton-card)').length === 20 &&
+                document.querySelectorAll('#trending-actors-list .story-item').length === 20 &&
+                document.querySelectorAll('#curated-collections-list .movie-card').length === 6,
+            { timeout: 10000 }
+        );
+
+        // Wait past the old 500ms idle timer and several horizontal auto-scroll ticks
+        await new Promise(resolve => setTimeout(resolve, 800));
+
+        assert(
+            coldCounts.totalTmdb <= 12,
+            `Cold / load exceeded 12 TMDB requests: got ${coldCounts.totalTmdb} (${JSON.stringify(coldCounts)})`
+        );
+        assert(
+            coldCounts.genres === 2,
+            `Expected 2 genre requests on empty cache, got ${coldCounts.genres}`
+        );
+        assert(
+            coldCounts.nowPlaying === 1,
+            `Expected 1 now_playing request, got ${coldCounts.nowPlaying}`
+        );
+        assert(
+            coldCounts.providers === 0,
+            `Expected 0 offscreen watch/providers requests before scroll, got ${coldCounts.providers}`
+        );
+        assert(
+            coldCounts.top10 === 0,
+            `Expected 0 /trending/all/week requests on /, got ${coldCounts.top10}`
+        );
+        assert(
+            coldCounts.actors === 3,
+            `Expected actor pagination to early-stop at 3 pages when 20 valid actors are found, got ${coldCounts.actors}`
+        );
+        assert(
+            coldCounts.collections === 6,
+            `Expected only 6 stage-1 collections before user interaction, got ${coldCounts.collections}`
+        );
+
+        // Trigger genuine user interaction on #curated-collections-list to load stage 2
+        await coldPage.evaluate(() => {
+            const list = document.getElementById('curated-collections-list');
+            list.dispatchEvent(new Event('pointerenter', { bubbles: false }));
+        });
+
+        await coldPage.waitForFunction(
+            () => document.querySelectorAll('#curated-collections-list .movie-card').length === 31,
+            { timeout: 10000 }
+        );
+
+        const uniqueCollectionCount = await coldPage.evaluate(() => {
+            const ids = Array.from(
+                document.querySelectorAll('#curated-collections-list [data-collection-id]')
+            ).map(el => el.dataset.collectionId);
+            return new Set(ids).size;
+        });
+
+        assert(
+            coldCounts.collections === 31,
+            `Expected 31 collection requests after user interaction, got ${coldCounts.collections}`
+        );
+        assert(
+            uniqueCollectionCount === 31,
+            `Expected 31 unique collection cards without duplicates, got ${uniqueCollectionCount}`
+        );
+
+        // Scroll to #now-playing-grid and verify deferred providers now load
+        await coldPage.evaluate(() => {
+            const grid = document.getElementById('now-playing-grid');
+            if (grid) {
+                grid.scrollIntoView({ behavior: 'instant', block: 'start' });
+            }
+        });
+
+        await coldPage.waitForFunction(
+            () => document.querySelectorAll('#now-playing-grid .provider-logo, #now-playing-grid .no-provider').length > 0,
+            { timeout: 10000 }
+        );
+
+        assert(
+            coldCounts.providers > 0,
+            'Expected deferred watch/providers requests after scrolling to #now-playing-grid'
+        );
+
+        // Switch to #platform and verify Top 10 loads lazily with 10 cards
+        await coldPage.evaluate(() => {
+            window.switchTab(null, 'platform');
+        });
+
+        await coldPage.waitForFunction(
+            () => document.querySelectorAll('#top10-grid .top10-card').length === 10,
+            { timeout: 10000 }
+        );
+
+        assert(
+            coldCounts.top10 === 1,
+            `Expected 1 /trending/all/week request after switching to #platform, got ${coldCounts.top10}`
+        );
+
+        // Second cold reload within 24h: genres must hydrate from storage with 0 genre fetches
+        resetColdCounts();
+
+        await coldPage.goto(`${localOrigin}/`, {
+            waitUntil: 'domcontentloaded',
+            timeout: 30000
+        });
+
+        await coldPage.waitForFunction(
+            () =>
+                document.querySelectorAll('#now-playing-grid .movie-card:not(.skeleton-card)').length === 20 &&
+                document.querySelectorAll('#trending-actors-list .story-item').length === 20 &&
+                document.querySelectorAll('#curated-collections-list .movie-card').length === 6,
+            { timeout: 10000 }
+        );
+
+        await new Promise(resolve => setTimeout(resolve, 800));
+
+        const cachedGenresState = await coldPage.evaluate(async () => {
+            let discoverGenres = document.getElementById('discover-genres');
+            if (!discoverGenres) {
+                discoverGenres = document.createElement('div');
+                discoverGenres.id = 'discover-genres';
+                document.body.appendChild(discoverGenres);
+                await window.loadGenres();
+            }
+            return {
+                movieCount: Array.isArray(window.genresCache?.movie) ? window.genresCache.movie.length : 0,
+                tvCount: Array.isArray(window.genresCache?.tv) ? window.genresCache.tv.length : 0,
+                actionName: typeof genreMap === 'object' ? genreMap[28] : null,
+                scifiName: typeof genreMap === 'object' ? genreMap[10765] : null,
+                discoverCheckboxes: discoverGenres.querySelectorAll('.discover-genre-cb').length
+            };
+        });
+
+        assert(
+            coldCounts.genres === 0,
+            `Expected 0 genre requests on repeat visit within 24h, got ${coldCounts.genres}`
+        );
+        assert(
+            coldCounts.totalTmdb <= 10,
+            `Repeat / load exceeded 10 TMDB requests: got ${coldCounts.totalTmdb} (${JSON.stringify(coldCounts)})`
+        );
+        assert(
+            cachedGenresState.movieCount === 2 && cachedGenresState.tvCount === 2,
+            `Expected hydrated genresCache (2 movie, 2 tv), got ${JSON.stringify(cachedGenresState)}`
+        );
+        assert(
+            cachedGenresState.actionName === 'Aksiyon' && cachedGenresState.scifiName === 'Bilim Kurgu & Fantazi',
+            `Expected hydrated genreMap entries, got ${JSON.stringify(cachedGenresState)}`
+        );
+        assert(
+            cachedGenresState.discoverCheckboxes === 3,
+            `Expected 3 hydrated #discover-genres checkboxes, got ${cachedGenresState.discoverCheckboxes}`
+        );
+        assert(
+            coldPageErrors.length === 0,
+            `Uncaught page errors during cold-load test:\n${coldPageErrors.join('\n')}`
+        );
+
+        await coldContext.close();
+
         console.log(
             '[PASS] Home performance regression tests passed'
         );

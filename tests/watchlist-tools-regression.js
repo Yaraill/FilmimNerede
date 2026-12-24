@@ -168,6 +168,216 @@ async function runUnitTests() {
     assert.equal(retryRuntime.getCachedTrProviderIds(777, 'movie').streamIds.has(8), true);
 }
 
+function loadProfileSortVm({ localStorageImpl = null, intlImpl = Intl } = {}) {
+    const store = new Map();
+    const storage = localStorageImpl || {
+        getItem: key => (store.has(key) ? store.get(key) : null),
+        setItem: (key, value) => store.set(String(key), String(value))
+    };
+    const context = vm.createContext({
+        window: { movieCache: {}, location: { hash: '#profile', origin: 'http://127.0.0.1' } },
+        BASE_URL: 'https://api.themoviedb.org/3',
+        Intl: intlImpl,
+        AbortController,
+        DOMException,
+        URLSearchParams,
+        Response,
+        Date,
+        Math,
+        Promise,
+        Set,
+        Map,
+        WeakMap,
+        Array,
+        Number,
+        String,
+        Object,
+        JSON,
+        console,
+        queueMicrotask,
+        setTimeout,
+        clearTimeout,
+        localStorage: storage,
+        document: {
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getElementById: () => null,
+            addEventListener: () => {}
+        },
+        fetch: async () => Response.json({})
+    });
+    for (const filename of ['security.js', 'profile.js']) {
+        const fullPath = path.join(ROOT_DIR, 'js', 'runtime', filename);
+        vm.runInContext(fs.readFileSync(fullPath, 'utf8'), context, { filename: fullPath });
+    }
+    return { context, store };
+}
+
+function runProfileSortUnitTests() {
+    const { context, store } = loadProfileSortVm();
+    const setSort = sort => vm.runInContext(`
+        profileListState.watchlist.query = '';
+        profileListState.watchlist.media = 'all';
+        profileListState.watchlist.provider = 'all';
+        profileListState.watchlist.sort = ${JSON.stringify(sort)};
+    `, context);
+
+    store.set('imdb_tt0000101', '8.4');
+    store.set('imdb_tt0000102', '8.4');
+
+    const items = [
+        { id: 1, media_type: 'movie', title: '  Şafak  ', release_date: '2018-05-01', imdb_id: 'tt0000101', vote_average: 6.1 },
+        { id: 2, media_type: 'tv', name: 'Çiçek', first_air_date: 'invalid-date', imdb_rating: '9.1', vote_average: 7.0 },
+        { id: 3, media_type: 'movie', title: 'Irmak', release_date: '2022-03-15', imdb_id: 'tt0000102', vote_average: 5.0 },
+        { id: 4, media_type: 'movie', title: 'İzmir', release_date: '2018-11-20', vote_average: 7.5 },
+        { id: 5, media_type: 'tv', name: 'Öykü', first_air_date: '', vote_average: 0 },
+        { id: 6, media_type: 'movie', title: 'Ceviz', release_date: '2010-01-01', vote_average: 7.5 }
+    ];
+    const savedRatings = {
+        'movie:1': 8,
+        'tv:2': 6,
+        'movie:3': 8,
+        'movie:4': 10
+    };
+
+    // score-desc & tmdb-desc: 9.1 (id 2) > 8.4 tie (id 3 idx 2 > id 1 idx 0) > 7.5 tie (id 6 idx 5 > id 4 idx 3) > 0 (id 5)
+    for (const mode of ['score-desc', 'tmdb-desc']) {
+        setSort(mode);
+        const res = context.filterAndSortProfileItems(items, 'watchlist', savedRatings);
+        assert.deepEqual(res.entries.map(e => e.item.id), [2, 3, 1, 6, 4, 5], `${mode} ordering and tie-breaking`);
+        assert.equal(res.totalCount, 6);
+        assert.equal(res.queryMatchedCount, 6);
+        assert.equal(res.movieCount, 4);
+        assert.equal(res.tvCount, 2);
+        assert.equal(res.uncachedCount, 0);
+        assert.equal(res.missingSubscriptions, false);
+        assert.deepEqual(Object.keys(res.entries[0]).sort(), ['index', 'item', 'mediaType']);
+    }
+
+    // year-desc: 2022 (id 3) > 2018 tie (id 4 idx 3 > id 1 idx 0) > 2010 (id 6) > 0 tie (id 5 idx 4 > id 2 idx 1)
+    setSort('year-desc');
+    assert.deepEqual(
+        context.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        [3, 4, 1, 6, 5, 2],
+        'year-desc must place missing/unparseable dates last (0) and tie-break by descending index'
+    );
+
+    // year-asc: 2010 (id 6) < 2018 tie (id 4 idx 3 > id 1 idx 0) < 2022 (id 3) < 9999 tie (id 5 idx 4 > id 2 idx 1)
+    setSort('year-asc');
+    assert.deepEqual(
+        context.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        [6, 4, 1, 3, 5, 2],
+        'year-asc must place missing/unparseable dates last (9999) and tie-break by descending index'
+    );
+
+    // rating-desc: 10 (id 4) > 8 tie (id 3 idx 2 > id 1 idx 0) > 6 (id 2) > -1 tie (id 6 idx 5 > id 5 idx 4)
+    setSort('rating-desc');
+    assert.deepEqual(
+        context.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        [4, 3, 1, 2, 6, 5],
+        'rating-desc must place unrated items last (-1) and tie-break by descending index'
+    );
+
+    // rating-asc: 6 (id 2) < 8 tie (id 3 idx 2 > id 1 idx 0) < 10 (id 4) < 999 tie (id 6 idx 5 > id 5 idx 4)
+    setSort('rating-asc');
+    assert.deepEqual(
+        context.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        [2, 3, 1, 4, 6, 5],
+        'rating-asc must place unrated items last (999) and tie-break by descending index'
+    );
+
+    // title-asc: Turkish alphabet order C < Ç < I < İ < Ö < Ş
+    setSort('title-asc');
+    const expectedTurkishOrder = [6, 2, 3, 4, 5, 1];
+    assert.deepEqual(
+        context.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        expectedTurkishOrder,
+        'title-asc must follow Turkish collation order'
+    );
+
+    // default ('recent'): descending original index
+    setSort('recent');
+    assert.deepEqual(
+        context.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        [6, 5, 4, 3, 2, 1],
+        'default sort must order by descending original index'
+    );
+
+    // Turkish collation fallback when Intl.Collator is unavailable
+    const { context: fallbackContext } = loadProfileSortVm({ intlImpl: undefined });
+    vm.runInContext(`profileListState.watchlist.sort = 'title-asc';`, fallbackContext);
+    assert.deepEqual(
+        fallbackContext.filterAndSortProfileItems(items, 'watchlist', savedRatings).entries.map(e => e.item.id),
+        expectedTurkishOrder,
+        'title-asc must fall back cleanly to localeCompare when Intl.Collator is unavailable'
+    );
+
+    // localStorage.getItem throwing inside getProfileItemScore falls back to vote_average / 0
+    const { context: throwingContext } = loadProfileSortVm({
+        localStorageImpl: {
+            getItem: () => { throw new Error('storage blocked'); },
+            setItem: () => {}
+        }
+    });
+    vm.runInContext(`profileListState.watchlist.sort = 'score-desc';`, throwingContext);
+    const throwingItems = [
+        { id: 10, media_type: 'movie', title: 'A', imdb_id: 'tt1111111', vote_average: 6.5 },
+        { id: 11, media_type: 'movie', title: 'B', imdb_id: 'tt2222222', vote_average: 8.2 },
+        { id: 12, media_type: 'movie', title: 'C', imdb_id: 'tt3333333' }
+    ];
+    assert.deepEqual(
+        throwingContext.filterAndSortProfileItems(throwingItems, 'watchlist', {}).entries.map(e => e.item.id),
+        [11, 10, 12],
+        'score-desc must fall back to vote_average or 0 when localStorage.getItem throws'
+    );
+
+    // O(N) localStorage.getItem call-count assertion on score-desc
+    const itemCount = 120;
+    const scoreStore = new Map();
+    const bulkItems = [];
+    for (let i = 0; i < itemCount; i++) {
+        const imdbId = `tt${String(1000000 + i).padStart(7, '0')}`;
+        const score = (((i * 37) % 85) + 15) / 10;
+        scoreStore.set('imdb_' + imdbId, score.toFixed(1));
+        bulkItems.push({
+            id: i + 1,
+            media_type: i % 2 === 0 ? 'movie' : 'tv',
+            title: i % 2 === 0 ? `Film ${i}` : undefined,
+            name: i % 2 === 1 ? `Dizi ${i}` : undefined,
+            imdb_id: imdbId,
+            vote_average: 5.0
+        });
+    }
+    let getItemCalls = 0;
+    const { context: countingContext } = loadProfileSortVm({
+        localStorageImpl: {
+            getItem: key => {
+                getItemCalls += 1;
+                return scoreStore.has(key) ? scoreStore.get(key) : null;
+            },
+            setItem: (key, value) => scoreStore.set(String(key), String(value))
+        }
+    });
+    vm.runInContext(`profileListState.watchlist.sort = 'score-desc';`, countingContext);
+    const bulkResult = countingContext.filterAndSortProfileItems(bulkItems, 'watchlist', {});
+    assert.equal(bulkResult.entries.length, itemCount);
+    assert.ok(
+        getItemCalls <= itemCount,
+        `score-desc must perform at most N (${itemCount}) localStorage.getItem calls, got ${getItemCalls}`
+    );
+    assert.equal(getItemCalls, itemCount, 'score-desc should read each un-inlined IMDb key exactly once');
+    for (let i = 1; i < bulkResult.entries.length; i++) {
+        const prev = bulkResult.entries[i - 1];
+        const curr = bulkResult.entries[i];
+        const prevScore = Number(scoreStore.get('imdb_' + prev.item.imdb_id));
+        const currScore = Number(scoreStore.get('imdb_' + curr.item.imdb_id));
+        assert.ok(
+            prevScore > currScore || (prevScore === currScore && prev.index > curr.index),
+            'score-desc output must stay strictly sorted with descending index tie-breaking'
+        );
+    }
+}
+
 async function runBrowserTests() {
     const cspHeader = getCspHeader();
     const discoverRequests = [];
@@ -487,6 +697,8 @@ async function runBrowserTests() {
 (async () => {
     await runUnitTests();
     console.log('✓ Provider cache unit tests passed.');
+    runProfileSortUnitTests();
+    console.log('✓ Profile sort precomputation unit tests passed.');
     await runBrowserTests();
     console.log('✓ Watchlist filter and random-pick browser tests passed.');
 })().catch(error => {

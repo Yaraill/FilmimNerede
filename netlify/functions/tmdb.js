@@ -1,7 +1,14 @@
 const dns = require('dns');
 const https = require('https');
 const zlib = require('zlib');
-const { lookupImdbRating, _resetIndexCache, _setIndexPathForTests, _setIndexBufferForTests } = require('./lib/imdb-ratings-index');
+const {
+    loadIndexBufferAsync,
+    lookupImdbRating,
+    lookupImdbRatingInBuffer,
+    _resetIndexCache,
+    _setIndexPathForTests,
+    _setIndexBufferForTests
+} = require('./lib/imdb-ratings-index');
 
 const TMDB_API_HOST = 'api.themoviedb.org';
 const TMDB_IMAGE_HOST = 'image.tmdb.org';
@@ -629,7 +636,7 @@ async function fetchUpstreamWithFallback(targetSpec, options = {}) {
     );
 }
 
-function enrichDetailBodyWithImdbRating(bodyText, upstreamPath) {
+function enrichDetailBodyWithImdbRating(bodyText, upstreamPath, preloadedBuffer) {
     if (typeof bodyText !== 'string' || !bodyText ||
         typeof upstreamPath !== 'string' || !ENRICHABLE_DETAIL_PATH_PATTERN.test(upstreamPath)) {
         return bodyText;
@@ -644,7 +651,9 @@ function enrichDetailBodyWithImdbRating(bodyText, upstreamPath) {
         const imdbId = typeof payload.external_ids?.imdb_id === 'string'
             ? payload.external_ids.imdb_id
             : payload.imdb_id;
-        const localRating = lookupImdbRating(imdbId);
+        const localRating = preloadedBuffer !== undefined
+            ? lookupImdbRatingInBuffer(preloadedBuffer, imdbId)
+            : lookupImdbRating(imdbId);
         if (!localRating) {
             return bodyText;
         }
@@ -706,6 +715,11 @@ async function handler(event = {}, deps = {}) {
         validation.upstreamUrl = upstreamUrl.href;
     }
 
+    const indexBufferPromise =
+        validation.target === 'api' && ENRICHABLE_DETAIL_PATH_PATTERN.test(validation.upstreamPath)
+            ? loadIndexBufferAsync()
+            : null;
+
     try {
         const upstream = await fetchUpstreamWithFallback(validation, deps);
 
@@ -746,9 +760,11 @@ async function handler(event = {}, deps = {}) {
         }
 
         const rawBody = upstream.bodyBuffer.toString('utf8');
-        const body = upstream.statusCode >= 200 && upstream.statusCode < 300
-            ? enrichDetailBodyWithImdbRating(rawBody, validation.upstreamPath)
-            : rawBody;
+        let body = rawBody;
+        if (upstream.statusCode >= 200 && upstream.statusCode < 300 && indexBufferPromise) {
+            const indexBuffer = await indexBufferPromise;
+            body = enrichDetailBodyWithImdbRating(rawBody, validation.upstreamPath, indexBuffer);
+        }
 
         return {
             statusCode: upstream.statusCode,
