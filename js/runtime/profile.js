@@ -414,16 +414,16 @@ function renderProfileCinemaReport({ watchlist, ratedMovies, savedRatings, track
     body.innerHTML = `
         <div class="cinema-report-grid">
             <article class="cinema-report-card">
-                <h4>Puan Dağılımı (1–10)</h4>
+                <h3>Puan Dağılımı (1–10)</h3>
                 ${histogramHtml}
             </article>
             <article class="cinema-report-card">
-                <h4>Tür Analizi</h4>
+                <h3>Tür Analizi</h3>
                 ${genreHtml}
                 ${report.highestRatedGenre ? `<p class="cinema-highlight-pill">En Yüksek Puanlı Tür: ${escapeHtml(report.highestRatedGenre.name)} (★ ${escapeHtml(report.highestRatedGenre.avgRating)})</p>` : ''}
             </article>
             <article class="cinema-report-card">
-                <h4>Dönemler &amp; Kütüphane</h4>
+                <h3>Dönemler &amp; Kütüphane</h3>
                 ${decadeHtml}
                 <div class="cinema-pill-row">${libraryPills.map(pill => `<span class="cinema-pill">${escapeHtml(pill)}</span>`).join('')}</div>
             </article>
