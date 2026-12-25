@@ -743,17 +743,22 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         const syncProviderHtml = typeof getSyncCachedProvidersHtml === 'function'
             ? getSyncCachedProvidersHtml(itemId, normalizedMediaType)
             : null;
+        const syncProviderState =
+            syncProviderHtml !== null && typeof getProviderDisplayStateSignature === 'function'
+                ? getProviderDisplayStateSignature()
+                : null;
+        const hydratedAttr = syncProviderState
+            ? ` data-providers-hydrated="${escapeAttr(syncProviderState)}"`
+            : '';
         dateOrProviderHtml = `
             <div
-                class="movie-date providers-container providers-${normalizedMediaType}-${itemId} providers-${itemId}" data-media-type="${normalizedMediaType}"
-            >
-                ${syncProviderHtml !== null ? syncProviderHtml : `
+                class="movie-date providers-container providers-${normalizedMediaType}-${itemId} providers-${itemId}" data-media-type="${normalizedMediaType}"${hydratedAttr}
+            >${syncProviderHtml !== null ? syncProviderHtml : `
                 <span class="provider-loading-shimmer" role="status">
                     <span class="provider-shimmer-dot" aria-hidden="true"></span>
                     <span class="provider-shimmer-dot" aria-hidden="true"></span>
                     <span class="sr-only">Platformlar aranıyor...</span>
-                </span>`}
-            </div>
+                </span>`}</div>
         `;
     }
 

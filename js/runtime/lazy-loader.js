@@ -1,6 +1,6 @@
 const LAZY_RUNTIME_SCRIPTS = {
     movie: '/js/runtime/movie.js?v=22',
-    actor: '/js/runtime/actor.js?v=15',
+    actor: '/js/runtime/actor.js?v=16',
     profile: '/js/runtime/profile.js?v=30',
     importer: '/js/runtime/importer.js?v=7',
     misc: '/js/runtime/misc.js?v=17'
