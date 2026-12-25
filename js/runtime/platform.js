@@ -1120,51 +1120,6 @@ function setCachedPlatformMovieRuntime(movieId, runtimeVal) {
     platformMovieRuntimeCache.set(key, runtimeVal);
 }
 
-async function fetchMovieRuntimesBounded(items, routeContext, requestGeneration) {
-    const output = new Array(items.length);
-    let nextIndex = 0;
-
-    async function worker() {
-        while (nextIndex < items.length) {
-            if (requestGeneration !== platformRequestGeneration || currentMode !== 'platform') return;
-            if (routeContext?.signal?.aborted) return;
-
-            const idx = nextIndex++;
-            const item = items[idx];
-            const cachedRuntime = getCachedPlatformMovieRuntime(item?.id);
-            if (cachedRuntime !== null) {
-                output[idx] = { item, runtime: cachedRuntime };
-                continue;
-            }
-
-            try {
-                const detailRes = await fetch(
-                    `${BASE_URL}/movie/${item.id}?language=tr-TR`,
-                    { signal: routeContext?.signal }
-                );
-                if (!detailRes.ok) {
-                    output[idx] = { item, runtime: null };
-                    continue;
-                }
-                const detailData = await detailRes.json();
-                const rtVal = Number(detailData?.runtime);
-                const validRuntime = (Number.isFinite(rtVal) && rtVal > 0) ? rtVal : null;
-                if (validRuntime !== null) {
-                    setCachedPlatformMovieRuntime(item.id, validRuntime);
-                }
-                output[idx] = { item, runtime: validRuntime };
-            } catch (e) {
-                if (e?.name === 'AbortError') throw e;
-                output[idx] = { item, runtime: null };
-            }
-        }
-    }
-
-    const workerCount = Math.min(PLATFORM_RUNTIME_CONCURRENCY, items.length);
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-    return output;
-}
-
 function renderRuntimeFilterNotice(tvOnly = false) {
     const message = tvOnly
         ? 'Süre filtresi yalnızca filmler için geçerlidir. Dizileri görmek için süre filtresini kaldırın.'
@@ -1271,13 +1226,13 @@ async function loadPlatformMovies(providerId = 0, reset = true, isFilterChange =
 
             if (runtime) {
                 if (runtime == '90') {
-                    url += `&with_runtime.lte=90`;
+                    url += `&with_runtime.gte=1&with_runtime.lte=90`;
                 } else if (runtime == '120') {
-                    url += `&with_runtime.gte=90&with_runtime.lte=105`;
+                    url += `&with_runtime.gte=91&with_runtime.lte=105`;
                 } else if (runtime == '150') {
-                    url += `&with_runtime.gte=105&with_runtime.lte=135`;
+                    url += `&with_runtime.gte=106&with_runtime.lte=135`;
                 } else if (runtime == '180') {
-                    url += `&with_runtime.gte=135`;
+                    url += `&with_runtime.gte=136`;
                 }
             }
             
@@ -1292,31 +1247,7 @@ async function loadPlatformMovies(providerId = 0, reset = true, isFilterChange =
             let validResults = [];
 
             if (data.results && data.results.length > 0) {
-                let results = data.results;
-                
-                // Fetch strict runtime details if filter is active
-                if (runtime && type === "movie") {
-                    results = results.slice(0, 20);
-                    const detailedResults = await fetchMovieRuntimesBounded(
-                        results,
-                        routeContext,
-                        requestGeneration
-                    );
-                    
-                    if (requestGeneration !== platformRequestGeneration || currentMode !== "platform") return null;
-
-                    results = detailedResults.filter(detail => {
-                        const rt = detail?.runtime;
-                        if (!Number.isFinite(rt) || rt <= 0) return false;
-                        if (runtime == '90') return rt <= 90;
-                        if (runtime == '120') return rt > 90 && rt <= 105;
-                        if (runtime == '150') return rt > 105 && rt <= 135;
-                        if (runtime == '180') return rt > 135;
-                        return true;
-                    }).map(detail => detail.item);
-                }
-
-                validResults = results
+                validResults = data.results
                     .filter(m => !m.title?.toLowerCase().includes('making of') && !m.name?.toLowerCase().includes('making of') && !m.title?.toLowerCase().includes('marvel studios assembled') && !m.title?.toLowerCase().includes('the odyssey: the making of'))
                     .map(item => {
                         item.media_type = type;
