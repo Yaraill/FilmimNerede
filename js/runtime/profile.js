@@ -2091,22 +2091,28 @@ function refreshProfileWatchStats(routeContext = null, persistTrackedTvRuntime =
         </div>
     `;
 
-    if (needsFetch) {
+    cancelWatchTimeRefresh();
+
+    const effectiveRouteContext = routeContext || getActiveProfileRouteContext();
+    if (needsFetch && !effectiveRouteContext?.signal?.aborted) {
         const watchTimeElem = statsContainer.querySelector('#profile-watch-time');
-        calculateExactWatchTime(ratedMovies, routeContext?.signal, trackedTvShows, persistTrackedTvRuntime)
-            .then(exactMinutes => {
-                if (routeContext?.signal?.aborted || !watchTimeElem?.isConnected) return;
-                if (routeContext && !isRouteContextCurrent(routeContext, 'profile')) return;
-                if (exactMinutes >= 0) watchTimeElem.textContent = formatWatchTimeDuration(exactMinutes);
-            })
-            .catch(error => {
-                if (error.name !== 'AbortError') console.warn('İzleme süresi hesaplanamadı:', error);
-            });
+        scheduleWatchTimeRefresh({
+            ratedMovies,
+            trackedTvShows,
+            persistTrackedTvRuntime,
+            routeContext: effectiveRouteContext,
+            watchTimeElem
+        });
     }
 }
 
+const WATCH_TIME_REFRESH_DEBOUNCE_MS = 120;
 const PROFILE_PAGE_SIZE = 28;
 let lastProfileRouteContext = null;
+let watchTimeRefreshController = null;
+let watchTimeRefreshGeneration = 0;
+let watchTimeRefreshTimer = null;
+let watchTimeParentSignalCleanup = null;
 let watchlistProviderScanController = null;
 let watchlistProviderScanGeneration = 0;
 let watchlistProviderScanProgress = null;
@@ -2115,6 +2121,131 @@ const profileListState = {
     watchlist: { query: '', media: 'all', sort: 'recent', provider: 'all', limit: PROFILE_PAGE_SIZE, lastRenderedEntries: [] },
     rated: { query: '', media: 'all', sort: 'rating-desc', limit: PROFILE_PAGE_SIZE, lastRenderedEntries: [] }
 };
+
+function getActiveProfileRouteContext() {
+    if (!lastProfileRouteContext) return null;
+    if (lastProfileRouteContext.signal?.aborted) return null;
+    if (typeof isRouteContextCurrent === 'function' &&
+        !isRouteContextCurrent(lastProfileRouteContext, 'profile')) {
+        return null;
+    }
+    return lastProfileRouteContext;
+}
+
+function cancelWatchTimeRefresh() {
+    watchTimeRefreshGeneration += 1;
+    if (watchTimeRefreshTimer !== null) {
+        if (typeof clearTimeout === 'function') {
+            clearTimeout(watchTimeRefreshTimer);
+        }
+        watchTimeRefreshTimer = null;
+    }
+    if (watchTimeParentSignalCleanup) {
+        watchTimeParentSignalCleanup();
+        watchTimeParentSignalCleanup = null;
+    }
+    if (watchTimeRefreshController) {
+        watchTimeRefreshController.abort();
+        watchTimeRefreshController = null;
+    }
+}
+
+function scheduleWatchTimeRefresh({
+    ratedMovies,
+    trackedTvShows,
+    persistTrackedTvRuntime = true,
+    routeContext = null,
+    watchTimeElem = null
+} = {}) {
+    const parentSignal = routeContext?.signal || null;
+    if (parentSignal?.aborted) return;
+
+    const controller = typeof AbortController === 'function'
+        ? new AbortController()
+        : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
+    watchTimeRefreshController = controller;
+    const generation = ++watchTimeRefreshGeneration;
+
+    const isFresh = () => {
+        if (generation !== watchTimeRefreshGeneration ||
+            watchTimeRefreshController !== controller ||
+            controller.signal.aborted ||
+            parentSignal?.aborted) {
+            return false;
+        }
+        if (routeContext && typeof isRouteContextCurrent === 'function' &&
+            !isRouteContextCurrent(routeContext, 'profile')) {
+            return false;
+        }
+        const profileTab = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('profile')
+            : null;
+        if (profileTab && !profileTab.classList?.contains('active-tab')) {
+            return false;
+        }
+        return true;
+    };
+
+    const detachParentSignal = () => {
+        if (watchTimeParentSignalCleanup === cleanupParentSignal) {
+            watchTimeParentSignalCleanup = null;
+        }
+        if (parentSignal && typeof parentSignal.removeEventListener === 'function') {
+            parentSignal.removeEventListener('abort', abortForRoute);
+        }
+    };
+
+    const abortForRoute = () => {
+        if (watchTimeRefreshGeneration === generation && watchTimeRefreshController === controller) {
+            cancelWatchTimeRefresh();
+        } else {
+            controller.abort();
+        }
+    };
+
+    const cleanupParentSignal = () => {
+        if (parentSignal && typeof parentSignal.removeEventListener === 'function') {
+            parentSignal.removeEventListener('abort', abortForRoute);
+        }
+    };
+
+    if (parentSignal && typeof parentSignal.addEventListener === 'function') {
+        parentSignal.addEventListener('abort', abortForRoute, { once: true });
+        watchTimeParentSignalCleanup = cleanupParentSignal;
+    }
+
+    const executeRefresh = () => {
+        watchTimeRefreshTimer = null;
+        if (!isFresh()) {
+            detachParentSignal();
+            if (watchTimeRefreshGeneration === generation && watchTimeRefreshController === controller) {
+                watchTimeRefreshController = null;
+            }
+            return;
+        }
+
+        calculateExactWatchTime(ratedMovies, controller.signal, trackedTvShows, persistTrackedTvRuntime)
+            .then(exactMinutes => {
+                if (!isFresh() || !watchTimeElem?.isConnected) return;
+                if (exactMinutes >= 0) watchTimeElem.textContent = formatWatchTimeDuration(exactMinutes);
+            })
+            .catch(error => {
+                if (error?.name !== 'AbortError') console.warn('İzleme süresi hesaplanamadı:', error);
+            })
+            .finally(() => {
+                detachParentSignal();
+                if (watchTimeRefreshGeneration === generation && watchTimeRefreshController === controller) {
+                    watchTimeRefreshController = null;
+                }
+            });
+    };
+
+    if (typeof setTimeout === 'function' && WATCH_TIME_REFRESH_DEBOUNCE_MS > 0) {
+        watchTimeRefreshTimer = setTimeout(executeRefresh, WATCH_TIME_REFRESH_DEBOUNCE_MS);
+    } else {
+        executeRefresh();
+    }
+}
 
 function cancelWatchlistProviderScan() {
     watchlistProviderScanGeneration += 1;
@@ -3042,6 +3173,8 @@ function loadProfile(routeContext = null, { refreshCollectionSections = true, pe
 
 const WATCH_TIME_CONCURRENCY =
     4;
+const watchTimeDetailInFlight =
+    new Map();
 
 async function runWatchTimeTasksWithConcurrency(
     items,
@@ -3249,14 +3382,18 @@ async function calculateExactWatchTime(
     const workItems = [...ratedItems, ...trackedItems];
     if (!workItems.length) return 0;
 
-    if (signal?.aborted) {
+    const createAbortError = () => {
         const error =
             new Error('Aborted');
 
         error.name =
             'AbortError';
 
-        throw error;
+        return error;
+    };
+
+    if (signal?.aborted) {
+        throw createAbortError();
     }
 
     let updated = false;
@@ -3267,16 +3404,47 @@ async function calculateExactWatchTime(
     const computedRuntimeByKey = new Map();
 
     // Aynı hesaplama invocation'ı
-    // içinde mediaType:id dedup.
+    // içinde ve eşzamanlı çağrılar arasında mediaType:id dedup.
     const detailRequests =
         new Map();
     let rateLimited = false;
+
+    const awaitWithSignal = (promise, abortSignal) => {
+        if (!abortSignal || typeof abortSignal.addEventListener !== 'function') {
+            return promise;
+        }
+        if (abortSignal.aborted) {
+            return Promise.reject(createAbortError());
+        }
+        return new Promise((resolve, reject) => {
+            const onAbort = () => reject(createAbortError());
+            abortSignal.addEventListener('abort', onAbort, { once: true });
+            promise.then(
+                value => {
+                    if (typeof abortSignal.removeEventListener === 'function') {
+                        abortSignal.removeEventListener('abort', onAbort);
+                    }
+                    resolve(value);
+                },
+                error => {
+                    if (typeof abortSignal.removeEventListener === 'function') {
+                        abortSignal.removeEventListener('abort', onAbort);
+                    }
+                    reject(error);
+                }
+            );
+        });
+    };
 
     const fetchDetail =
         (
             mediaType,
             itemId
         ) => {
+            if (signal?.aborted) {
+                return Promise.reject(createAbortError());
+            }
+
             if (rateLimited) {
                 return Promise.resolve(null);
             }
@@ -3294,6 +3462,29 @@ async function calculateExactWatchTime(
                 );
             }
 
+            const existingInFlight = watchTimeDetailInFlight.get(key);
+            if (existingInFlight) {
+                if (existingInFlight.signal?.aborted) {
+                    watchTimeDetailInFlight.delete(key);
+                } else {
+                    const sharedRequest = awaitWithSignal(existingInFlight.promise, signal)
+                        .catch(error => {
+                            if (error?.name === 'AbortError' && !signal?.aborted) {
+                                if (watchTimeDetailInFlight.get(key) === existingInFlight) {
+                                    watchTimeDetailInFlight.delete(key);
+                                }
+                                detailRequests.delete(key);
+                                return fetchDetail(mediaType, itemId);
+                            }
+                            throw error;
+                        });
+                    detailRequests.set(key, sharedRequest);
+                    return sharedRequest;
+                }
+            }
+
+            let onAbortEvict = null;
+            const inFlightEntry = { promise: null, signal };
             const request =
                 fetch(
                     `${BASE_URL}/${mediaType}/${itemId}?language=tr-TR`,
@@ -3346,7 +3537,32 @@ async function calculateExactWatchTime(
                         );
 
                         return null;
+                    })
+                    .finally(() => {
+                        if (onAbortEvict && signal && typeof signal.removeEventListener === 'function') {
+                            signal.removeEventListener('abort', onAbortEvict);
+                        }
+                        if (watchTimeDetailInFlight.get(key) === inFlightEntry) {
+                            watchTimeDetailInFlight.delete(key);
+                        }
                     });
+
+            inFlightEntry.promise = request;
+            if (signal && typeof signal.addEventListener === 'function') {
+                onAbortEvict = () => {
+                    if (watchTimeDetailInFlight.get(key) === inFlightEntry) {
+                        watchTimeDetailInFlight.delete(key);
+                    }
+                };
+                if (signal.aborted) {
+                    onAbortEvict();
+                } else {
+                    signal.addEventListener('abort', onAbortEvict, { once: true });
+                }
+            }
+            if (!signal?.aborted) {
+                watchTimeDetailInFlight.set(key, inFlightEntry);
+            }
 
             detailRequests.set(
                 key,
@@ -3436,6 +3652,10 @@ async function calculateExactWatchTime(
                 return minutes;
             }
         );
+
+    if (signal?.aborted) {
+        throw createAbortError();
+    }
 
     const exactTimeMinutes =
         minutesPerItem.reduce(

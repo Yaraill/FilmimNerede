@@ -26,6 +26,8 @@ let providerPersistenceHydrated = false;
 let providerPersistTimer = null;
 const deferredProviderCallbacks =
     typeof WeakMap === 'function' ? new WeakMap() : new Map();
+const deferredProviderAbortCleanups =
+    typeof WeakMap === 'function' ? new WeakMap() : new Map();
 
 function compactProviderEntriesList(list) {
     if (!Array.isArray(list)) return [];
@@ -148,6 +150,18 @@ function scheduleProviderRateLimitResume() {
     }, delayMs);
 }
 
+function clearDeferredProviderRegistration(el, observer = deferredProviderObserver) {
+    if (observer && typeof observer.unobserve === 'function') {
+        observer.unobserve(el);
+    }
+    deferredProviderCallbacks.delete(el);
+    const cleanupAbort = deferredProviderAbortCleanups.get(el);
+    if (typeof cleanupAbort === 'function') {
+        deferredProviderAbortCleanups.delete(el);
+        cleanupAbort();
+    }
+}
+
 function getDeferredProviderObserver() {
     if (deferredProviderObserver) return deferredProviderObserver;
     if (typeof IntersectionObserver !== 'function') return null;
@@ -156,18 +170,12 @@ function getDeferredProviderObserver() {
             entries.forEach(entry => {
                 const el = entry.target;
                 if (!el.isConnected) {
-                    const deferred = deferredProviderCallbacks.get(el);
-                    deferredProviderObserver.unobserve(el);
-                    deferredProviderCallbacks.delete(el);
-                    if (deferred?.signal && typeof deferred.onAbort === 'function') {
-                        deferred.signal.removeEventListener('abort', deferred.onAbort);
-                    }
+                    clearDeferredProviderRegistration(el, deferredProviderObserver);
                     return;
                 }
                 if (entry.isIntersecting) {
                     const deferred = deferredProviderCallbacks.get(el);
-                    deferredProviderObserver.unobserve(el);
-                    deferredProviderCallbacks.delete(el);
+                    clearDeferredProviderRegistration(el, deferredProviderObserver);
                     if (typeof deferred === 'function') {
                         deferred();
                     } else if (deferred && typeof deferred.callback === 'function') {
@@ -1114,7 +1122,11 @@ async function fetchAndInjectProviders(
 
         if (data === null) {
             const containers = getContainers();
-            if (options?.deferUntilVisible === true) {
+            const shouldDefer = !(
+                options?.eager === true ||
+                options?.deferUntilVisible === false
+            );
+            if (shouldDefer) {
                 if (containers.length === 0) {
                     return;
                 }
@@ -1124,32 +1136,24 @@ async function fetchAndInjectProviders(
                     containers.forEach(container => {
                         if (!container || container.isConnected === false) return;
                         if (deferredProviderCallbacks.has(container)) return;
-                        const entry = {
-                            signal,
-                            onAbort: null,
-                            callback: null
-                        };
-                        const onAbort = () => {
-                            if (deferredProviderCallbacks.get(container) === entry) {
-                                deferredProviderCallbacks.delete(container);
-                                deferredObserver.unobserve(container);
-                            }
-                        };
-                        entry.onAbort = onAbort;
-                        entry.callback = () => {
-                            if (signal) {
-                                signal.removeEventListener('abort', onAbort);
-                            }
+                        if (signal && typeof signal.addEventListener === 'function') {
+                            const onAbort = () => {
+                                clearDeferredProviderRegistration(container, deferredObserver);
+                            };
+                            signal.addEventListener('abort', onAbort, { once: true });
+                            deferredProviderAbortCleanups.set(container, () => {
+                                if (typeof signal.removeEventListener === 'function') {
+                                    signal.removeEventListener('abort', onAbort);
+                                }
+                            });
+                        }
+                        deferredProviderCallbacks.set(container, () => {
                             if (signal?.aborted) return;
                             fetchAndInjectProviders(safeItemId, safeMediaType, itemData, routeContext, {
                                 deferUntilVisible: false,
                                 assumeVisible: true
                             });
-                        };
-                        deferredProviderCallbacks.set(container, entry);
-                        if (signal) {
-                            signal.addEventListener('abort', onAbort, { once: true });
-                        }
+                        });
                         deferredObserver.observe(container);
                     });
                     return;

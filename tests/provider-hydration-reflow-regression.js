@@ -423,16 +423,16 @@ async function runBrowserTests() {
             `Expected 0 write-to-read forced reflows on #actor initial render, got ${actorInitialMetrics.forcedReflows}`
         );
 
-        // Wait for provider logos to finish loading on actor page
+        // Wait for above-the-fold provider logos to finish loading on actor page
         await page.waitForFunction(
-            () => document.querySelectorAll('#search-results .provider-logo').length >= 20,
+            () => document.querySelectorAll('#search-results .provider-logo').length >= 4,
             { timeout: 10000 }
         );
         if (process.env.CAPTURE_REFLOW_SCREENSHOTS) {
             await page.screenshot({ path: '/tmp/actor-grid-verified.png', fullPage: false });
         }
 
-        // Load More (next 20 cards)
+        // Load More (next 20 cards) — run before scrolling so infinite scroll does not pre-trigger page 2
         await page.evaluate(() => {
             window.__reflowProbe.reset();
             window.__reflowProbe.active = true;
@@ -466,6 +466,20 @@ async function runBrowserTests() {
         assert.ok(
             loadMoreLayoutDelta <= 2,
             `Expected CDP LayoutCount delta <= 2 on #actor Load More, got ${loadMoreLayoutDelta}`
+        );
+
+        // Scroll through all 40 actor cards to confirm deferred provider hydration completes
+        await page.evaluate(async () => {
+            window.__reflowProbe.active = false;
+            const cards = document.querySelectorAll('#search-results .movie-card:not(.skeleton-card)');
+            for (let i = 0; i < cards.length; i += 4) {
+                cards[i].scrollIntoView({ behavior: 'instant', block: 'center' });
+                await new Promise(r => setTimeout(r, 40));
+            }
+        });
+        await page.waitForFunction(
+            () => document.querySelectorAll('#search-results .provider-logo').length >= 40,
+            { timeout: 10000 }
         );
         console.log(
             `[PASS] 1. #actor initial & Load More: insertAdjacentHTML=1/page, syncRect=0, forcedReflows=0, LayoutCountDelta=${actorLayoutDelta}/${loadMoreLayoutDelta}`
@@ -529,6 +543,15 @@ async function runBrowserTests() {
             0,
             `Expected 0 write-to-read forced reflows on #search, got ${searchMetrics.forcedReflows}`
         );
+
+        // Scroll through cards so default viewport deferral hydrates offscreen uncached search cards
+        await page.evaluate(async () => {
+            const cards = document.querySelectorAll('#search-results .movie-card:not(.skeleton-card)');
+            for (let i = 0; i < cards.length; i += 4) {
+                cards[i].scrollIntoView({ behavior: 'instant', block: 'center' });
+                await new Promise(r => setTimeout(r, 40));
+            }
+        });
 
         await page.waitForFunction(
             () => document.querySelectorAll('#search-results .provider-logo').length === 20,
@@ -630,7 +653,7 @@ async function runBrowserTests() {
                 el.style.width = '100px';
                 el.style.height = '24px';
                 wrapper.appendChild(el);
-                promises.push(fetchAndInjectProviders(id, 'movie', null, null));
+                promises.push(fetchAndInjectProviders(id, 'movie', null, null, { deferUntilVisible: false }));
             }
             // Enqueue 2 visible cards LAST (positioned at top of viewport)
             for (let i = 1; i <= 2; i++) {
@@ -644,7 +667,7 @@ async function runBrowserTests() {
                 el.style.width = '100px';
                 el.style.height = '24px';
                 wrapper.appendChild(el);
-                promises.push(fetchAndInjectProviders(id, 'movie', null, null));
+                promises.push(fetchAndInjectProviders(id, 'movie', null, null, { deferUntilVisible: false }));
             }
 
             await Promise.all(promises);
