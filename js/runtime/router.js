@@ -591,6 +591,7 @@ function handleRoute({ searchFilterChange = false } = {}) {
     if (lastRenderedRoute === currentUrl && !searchFilterChange) {
         return;
     }
+    if (typeof clearRuntimeLoadError === 'function') clearRuntimeLoadError();
 
     const newIndex =
         (typeof history !== 'undefined' && history.state?.filmRehberiRouter?.index) ?? 0;
@@ -817,11 +818,30 @@ function handleRoute({ searchFilterChange = false } = {}) {
                 break;
             }
 
-            renderMovie(
-                route.id,
-                routeContext,
-                route.mediaType
-            );
+            if (typeof isRuntimeScriptLoaded === 'function' && isRuntimeScriptLoaded('movie')) {
+                renderMovie(
+                    route.id,
+                    routeContext,
+                    route.mediaType
+                );
+            } else {
+                (typeof loadRuntimeScript === 'function'
+                    ? loadRuntimeScript('movie')
+                    : Promise.resolve()
+                ).then(() => {
+                    if (!isRouteContextCurrent(routeContext, 'movie', route.id)) {
+                        return;
+                    }
+                    renderMovie(
+                        route.id,
+                        routeContext,
+                        route.mediaType
+                    );
+                }).catch(err => {
+                    console.error('Film detay modülü yüklenemedi:', err);
+                    showRuntimeLoadError('Yapım detayları yüklenemedi.', routeContext, 'movie', route.id);
+                });
+            }
             break;
 
         case "actor":
@@ -834,15 +854,38 @@ function handleRoute({ searchFilterChange = false } = {}) {
                 break;
             }
 
-            renderActor(
-                route.id,
-                "",
-                true,
-                "cast",
-                0,
-                false,
-                routeContext
-            );
+            if (typeof isRuntimeScriptLoaded === 'function' && isRuntimeScriptLoaded('actor')) {
+                renderActor(
+                    route.id,
+                    "",
+                    true,
+                    "cast",
+                    0,
+                    false,
+                    routeContext
+                );
+            } else {
+                (typeof loadRuntimeScript === 'function'
+                    ? loadRuntimeScript('actor')
+                    : Promise.resolve()
+                ).then(() => {
+                    if (!isRouteContextCurrent(routeContext, 'actor', route.id)) {
+                        return;
+                    }
+                    renderActor(
+                        route.id,
+                        "",
+                        true,
+                        "cast",
+                        0,
+                        false,
+                        routeContext
+                    );
+                }).catch(err => {
+                    console.error('Oyuncu detay modülü yüklenemedi:', err);
+                    showRuntimeLoadError('Oyuncu detayları yüklenemedi.', routeContext, 'actor', route.id);
+                });
+            }
             break;
 
         case "search":

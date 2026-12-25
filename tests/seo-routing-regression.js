@@ -114,12 +114,12 @@ async function run() {
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
     const localScriptTags = [...indexHtml.matchAll(/<script[^>]+src=["'](\/(?:js\/runtime\/[^"']+|app\.js(?:\?[^"']*)?))["'][^>]*>/gi)];
-    assert.equal(localScriptTags.length, 15, 'index.html must contain exactly 15 local app script tags');
+    assert.equal(localScriptTags.length, 11, 'index.html must contain exactly 11 local app script tags');
     for (const [tagIndex, scriptMatch] of localScriptTags.entries()) {
         assert(/(?:^|\s)defer(?:\s|=|>|$)/i.test(scriptMatch[0]), `Local app script ${tagIndex + 1} must have the defer attribute`);
     }
     assert(localScriptTags[0][1].startsWith('/js/runtime/config.js'), 'First local app script must be config.js');
-    assert(localScriptTags[14][1].startsWith('/app.js'), 'Last local app script must be app.js');
+    assert(localScriptTags[localScriptTags.length - 1][1].startsWith('/app.js'), 'Last local app script must be app.js');
 
     const headersPath = path.join(ROOT_DIR, '_headers');
     assert(fs.existsSync(headersPath), '_headers must exist');

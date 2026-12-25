@@ -5,22 +5,31 @@ const { JSDOM } = require('jsdom');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-const activeScripts = [
+const eagerAppScripts = [
     'js/runtime/config.js',
     'js/runtime/security.js',
     'js/runtime/state.js',
+    'js/runtime/lazy-loader.js',
     'js/runtime/router.js',
     'js/runtime/shared-ui.js',
     'js/runtime/providers.js',
     'js/runtime/platform.js',
     'js/runtime/search.js',
+    'js/runtime/home.js',
+    'app.js'
+];
+
+const deferredAppScripts = [
     'js/runtime/movie.js',
     'js/runtime/actor.js',
-    'js/runtime/home.js',
     'js/runtime/profile.js',
     'js/runtime/importer.js',
-    'js/runtime/misc.js',
-    'app.js',
+    'js/runtime/misc.js'
+];
+
+const activeScripts = [
+    ...eagerAppScripts,
+    ...deferredAppScripts,
     'service-worker.js'
 ];
 
@@ -74,22 +83,49 @@ try {
         console.log(`[PASS] Inactive script ${script} is not referenced`);
     }
 
-    // 4. Assert active app scripts are referenced exactly once
-    const appScripts = activeScripts.filter(s => s !== 'service-worker.js');
+    // 4. Assert eager app scripts are referenced exactly once in index.html,
+    //    and deferred scripts + ColorThief are not eagerly loaded in index.html
+    const allExternalScripts = Array.from(document.querySelectorAll('script')).map(s => s.getAttribute('src')).filter(Boolean);
+    assert(
+        !allExternalScripts.some(src => src.includes('color-thief')),
+        'color-thief.umd.js should not be eagerly loaded in index.html'
+    );
+    console.log('[PASS] color-thief.umd.js is not eagerly loaded in index.html');
+
     const scriptSrcWithoutVersion = normalizedScriptTags.map(src => src.split('?')[0]);
-    
-    for (const script of appScripts) {
+
+    for (const script of eagerAppScripts) {
         const count = scriptSrcWithoutVersion.filter(src => src === script).length;
-        assert(count === 1, `Active script ${script} should be referenced exactly once, found ${count}`);
-        console.log(`[PASS] Active script ${script} is referenced exactly once`);
+        assert(count === 1, `Eager script ${script} should be referenced exactly once in index.html, found ${count}`);
+        console.log(`[PASS] Eager script ${script} is referenced exactly once`);
     }
 
-    // 5. Read service-worker.js and assert cache matching
+    for (const script of deferredAppScripts) {
+        const count = scriptSrcWithoutVersion.filter(src => src === script).length;
+        assert(count === 0, `Deferred script ${script} should not be eagerly referenced in index.html, found ${count}`);
+        console.log(`[PASS] Deferred script ${script} is not eagerly referenced in index.html`);
+    }
+
+    // 4b. Parse LAZY_RUNTIME_SCRIPTS from js/runtime/lazy-loader.js
+    const lazyLoaderSrc = fs.readFileSync(path.join(ROOT_DIR, 'js/runtime/lazy-loader.js'), 'utf8');
+    const manifestMatch = lazyLoaderSrc.match(/const LAZY_RUNTIME_SCRIPTS = \{([\s\S]*?)\};/);
+    assert(manifestMatch && manifestMatch[1], 'js/runtime/lazy-loader.js must define LAZY_RUNTIME_SCRIPTS');
+    const lazyManifestUrls = Array.from(manifestMatch[1].matchAll(/['"]([^'"]+)['"]/g)).map(m => m[1]);
+    const normalizedLazyUrls = lazyManifestUrls.map(src => src.replace(/^\/+/, ''));
+    const lazyUrlsWithoutVersion = normalizedLazyUrls.map(src => src.split('?')[0]);
+
+    for (const script of deferredAppScripts) {
+        const count = lazyUrlsWithoutVersion.filter(src => src === script).length;
+        assert(count === 1, `Deferred script ${script} should be declared exactly once in LAZY_RUNTIME_SCRIPTS, found ${count}`);
+        console.log(`[PASS] Deferred script ${script} is declared in LAZY_RUNTIME_SCRIPTS`);
+    }
+
+    // 5. Read service-worker.js and assert cache matching for both eager and lazy scripts
     const swContent = fs.readFileSync(path.join(ROOT_DIR, 'service-worker.js'), 'utf8');
-    
-    for (const tag of normalizedScriptTags) {
-        // Tag is normalized without leading slash, e.g. "js/runtime/actor.js?v=7"
-        // In SW, it is "/js/runtime/actor.js?v=7"
+
+    for (const tag of [...normalizedScriptTags, ...normalizedLazyUrls]) {
+        // Tag is normalized without leading slash, e.g. "js/runtime/actor.js?v=15"
+        // In SW, it is "/js/runtime/actor.js?v=15"
         const expectedInSW = `/${tag}`;
         assert(swContent.includes(expectedInSW), `Service worker is missing cache entry for ${expectedInSW}`);
         console.log(`[PASS] SW contains entry for ${expectedInSW}`);

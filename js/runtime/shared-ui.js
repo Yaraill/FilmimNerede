@@ -1801,6 +1801,161 @@ const ModalManager = {
     }
 };
 
+function makeScrollable(container) {
+    if (!container || container.dataset.isScrollable) return;
+    container.dataset.isScrollable = "true";
+
+    let isDown = false;
+    let startX;
+    let scrollLeft;
+    let isDragging = false;
+
+    container.addEventListener('mousedown', (e) => {
+        isDown = true;
+        isDragging = false;
+        container.classList.add('active');
+        startX = e.pageX - container.offsetLeft;
+        scrollLeft = container.scrollLeft;
+    });
+    container.addEventListener('mouseleave', () => {
+        isDown = false;
+        container.classList.remove('active');
+    });
+    container.addEventListener('mouseup', () => {
+        isDown = false;
+        container.classList.remove('active');
+    });
+    container.addEventListener('mousemove', (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        const x = e.pageX - container.offsetLeft;
+        const walk = (x - startX) * 2;
+        if (Math.abs(walk) > 5) isDragging = true;
+        container.scrollLeft = scrollLeft - walk;
+    });
+    container.addEventListener('click', (e) => {
+        if (isDragging) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+}
+
+// =========================================
+// Sürükle Bırak Kaydırma (Drag to Scroll)
+// =========================================
+let isDown = false;
+let startX;
+let scrollLeft;
+let slider = null;
+
+document.addEventListener('mousedown', (e) => {
+    const target = e.target.closest('.cast-list') || e.target.closest('.collection-list') || e.target.closest('#recently-viewed-grid');
+    if (!target || target.dataset.isScrollable === "true") return;
+    
+    isDown = true;
+    slider = target;
+    slider.classList.add('active');
+    startX = e.pageX - slider.offsetLeft;
+    scrollLeft = slider.scrollLeft;
+});
+
+document.addEventListener('mouseleave', () => {
+    isDown = false;
+    if(slider) slider.classList.remove('active');
+});
+
+document.addEventListener('mouseup', () => {
+    isDown = false;
+    if(slider) slider.classList.remove('active');
+});
+
+document.addEventListener('mousemove', (e) => {
+    if (!isDown || !slider) return;
+    e.preventDefault();
+    const x = e.pageX - slider.offsetLeft;
+    const walk = (x - startX) * 2; // Scroll-fast
+    slider.scrollLeft = scrollLeft - walk;
+});
+
+function createMovieAbortError() {
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    return err;
+}
+
+function runWithSharedInflight(inflightMap, key, signal, fetcher) {
+    if (signal?.aborted) {
+        return Promise.reject(createMovieAbortError());
+    }
+
+    let entry = inflightMap.get(key);
+    if (!entry || entry.controller?.signal?.aborted) {
+        const controller =
+            typeof AbortController === 'function'
+                ? new AbortController()
+                : null;
+        entry = {
+            subscribers: 0,
+            controller,
+            promise: null
+        };
+        entry.promise = Promise.resolve()
+            .then(() => fetcher(controller ? controller.signal : undefined))
+            .finally(() => {
+                if (inflightMap.get(key) === entry) {
+                    inflightMap.delete(key);
+                }
+            });
+        inflightMap.set(key, entry);
+    }
+
+    entry.subscribers += 1;
+
+    if (!signal) {
+        return entry.promise.finally(() => {
+            entry.subscribers = Math.max(0, entry.subscribers - 1);
+        });
+    }
+
+    return new Promise((resolve, reject) => {
+        let settled = false;
+
+        const onAbort = () => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            entry.subscribers = Math.max(0, entry.subscribers - 1);
+            if (entry.subscribers === 0 && entry.controller) {
+                if (inflightMap.get(key) === entry) {
+                    inflightMap.delete(key);
+                }
+                entry.controller.abort();
+            }
+            reject(createMovieAbortError());
+        };
+
+        signal.addEventListener('abort', onAbort, { once: true });
+
+        entry.promise.then(
+            result => {
+                if (settled) return;
+                settled = true;
+                signal.removeEventListener('abort', onAbort);
+                entry.subscribers = Math.max(0, entry.subscribers - 1);
+                resolve(result);
+            },
+            error => {
+                if (settled) return;
+                settled = true;
+                signal.removeEventListener('abort', onAbort);
+                entry.subscribers = Math.max(0, entry.subscribers - 1);
+                reject(error);
+            }
+        );
+    });
+}
+
 if (typeof window !== 'undefined') {
     window.ModalManager = ModalManager;
 }

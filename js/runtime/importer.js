@@ -1811,7 +1811,12 @@ function confirmExternalImportSelection() {
     }
 }
 
+let externalImportControlsBound = false;
+
 function bindExternalImportControls() {
+    if (externalImportControlsBound || typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    externalImportControlsBound = true;
+
     const triggerBtn = document.getElementById('external-import-btn');
     const fileInput = document.getElementById('external-import-file');
     const modal = document.getElementById('external-import-modal');
@@ -1860,5 +1865,11 @@ function bindExternalImportControls() {
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('DOMContentLoaded', bindExternalImportControls);
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(bindExternalImportControls);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindExternalImportControls, { once: true });
+    } else {
+        bindExternalImportControls();
+    }
 }

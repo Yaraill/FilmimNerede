@@ -7,6 +7,7 @@ const ASSETS_TO_CACHE = [
   '/js/runtime/config.js?v=2',
   '/js/runtime/security.js?v=7',
   '/js/runtime/state.js?v=1',
+  '/js/runtime/lazy-loader.js?v=1',
   '/js/runtime/router.js?v=13',
   '/js/runtime/shared-ui.js?v=20',
   '/js/runtime/providers.js?v=10',

@@ -462,6 +462,8 @@ async function runTest() {
         movieDetailMaxActive = 0;
         movieDetailRequestedIds.length = 0;
 
+        // movieDetailCache lives in the deferred movie.js
+        await page.evaluate(() => loadRuntimeScript('movie'));
         await page.evaluate(() => {
             // Clear provider filter so we test runtime filter cleanly
             document.getElementById('providerFilter').value = '';

@@ -486,6 +486,10 @@ async function runBrowserTests() {
         });
 
         assert.equal(await page.$$eval('#watchlist-grid .movie-card', cards => cards.length), 3);
+        // The three visible cards request their own providers; count only after those have arrived
+        for (let i = 0; i < 100 && providerRequests.length < 3; i += 1) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
         const providerRequestCountBeforeSubscribedFilter = providerRequests.length;
         await page.select('#watchlist-provider-select', 'subscribed');
         await page.waitForFunction(() =>
@@ -583,6 +587,21 @@ async function runBrowserTests() {
             search.dispatchEvent(new Event('input', { bubbles: true }));
         });
         await page.waitForFunction(() => document.querySelectorAll('#watchlist-grid .movie-card').length === 1);
+        // The modal re-centres while details load; click only once the button has stopped moving
+        const clickNextRandom = async () => {
+            await page.evaluate(async () => {
+                const button = document.getElementById('next-random-btn');
+                const deadline = performance.now() + 5000;
+                let lastTop = null;
+                for (let steady = 0; steady < 5 && performance.now() < deadline;) {
+                    await new Promise(resolve => setTimeout(resolve, 40));
+                    const top = button.getBoundingClientRect().top;
+                    steady = top === lastTop ? steady + 1 : 0;
+                    lastTop = top;
+                }
+            });
+            await page.click('#next-random-btn');
+        };
         const originIndex = await page.evaluate(() => history.state?.filmRehberiRouter?.index ?? 0);
         const waitForPickedDetails = async (selection, previousTitle = null) => {
             const pickedTitle = selection.replace('Seçilen yapım: ', '');
@@ -605,7 +624,7 @@ async function runBrowserTests() {
             search.value = '';
             renderProfileCollectionSection('watchlist');
         });
-        await page.click('#next-random-btn');
+        await clickNextRandom();
         await page.waitForFunction(first => {
             const status = document.getElementById('watchlist-share-status')?.textContent || '';
             return status.startsWith('Seçilen yapım:') && status !== first;
@@ -617,7 +636,7 @@ async function runBrowserTests() {
         const secondDetailTitle = await page.$eval('#details-title', el => el.textContent);
         const secondPickIndex = await page.evaluate(() => history.state?.filmRehberiRouter?.index ?? 0);
 
-        await page.click('#next-random-btn');
+        await clickNextRandom();
         await page.waitForFunction(previous => {
             const status = document.getElementById('watchlist-share-status')?.textContent || '';
             return status.startsWith('Seçilen yapım:') && status !== previous;
@@ -641,7 +660,7 @@ async function runBrowserTests() {
         );
 
         let currentPick = await page.$eval('#watchlist-share-status', el => el.textContent);
-        await page.click('#next-random-btn');
+        await clickNextRandom();
         await page.waitForFunction(previous => {
             const status = document.getElementById('watchlist-share-status')?.textContent || '';
             return status.startsWith('Seçilen yapım:') && status !== previous;
@@ -649,7 +668,7 @@ async function runBrowserTests() {
         currentPick = await page.$eval('#watchlist-share-status', el => el.textContent);
         const indexAfterNext = await page.evaluate(() => history.state?.filmRehberiRouter?.index ?? 0);
         if (indexAfterNext < originIndex + 2) {
-            await page.click('#next-random-btn');
+            await clickNextRandom();
             await page.waitForFunction((previous, origin) => {
                 const status = document.getElementById('watchlist-share-status')?.textContent || '';
                 return status.startsWith('Seçilen yapım:') &&
@@ -670,7 +689,7 @@ async function runBrowserTests() {
         await page.click('#watchlist-pick-random-btn');
         await page.waitForSelector('#details-modal.active', { timeout: 10000 });
         await page.waitForFunction(() => document.getElementById('random-next-container')?.style.display === 'block');
-        await page.click('#next-random-btn');
+        await clickNextRandom();
         await page.waitForFunction(() =>
             document.getElementById('details-modal')?.classList.contains('active') &&
             /\/(?:film|dizi)\//.test(window.location.pathname)

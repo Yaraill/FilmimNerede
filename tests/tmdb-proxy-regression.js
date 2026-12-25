@@ -1558,17 +1558,27 @@ async function runBrowserIntegrationTests() {
                     const state = window.getTmdbFallbackState?.();
                     const cards = document.querySelectorAll('.movie-card');
                     const poster = cards[0]?.querySelector('img');
-                    const logos = Array.from(document.querySelectorAll('#btn-prov-8 img, #btn-prov-119 img, #btn-prov-337 img')).filter(img => {
-                        const raw = img.getAttribute('src') || '';
-                        return decodeURIComponent(raw).includes('/t/p/w154/');
-                    });
                     return (
                         state?.imageActive === true &&
                         cards.length > 0 &&
                         poster &&
                         poster.src.includes('/.netlify/functions/tmdb') &&
                         poster.complete &&
-                        poster.naturalWidth > 0 &&
+                        poster.naturalWidth > 0
+                    );
+                },
+                { timeout: 15000 }
+            );
+
+            // Platform sekmesine geçildiğinde lazy statik platform logolarının da fallback proxy üzerinden yüklendiğini doğrula
+            await page.evaluate(() => navigate('platform'));
+            await page.waitForFunction(
+                () => {
+                    const logos = Array.from(document.querySelectorAll('#btn-prov-8 img, #btn-prov-119 img, #btn-prov-337 img')).filter(img => {
+                        const raw = img.getAttribute('src') || '';
+                        return decodeURIComponent(raw).includes('/t/p/w154/');
+                    });
+                    return (
                         logos.length >= 3 &&
                         logos.every(
                             img =>

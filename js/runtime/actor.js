@@ -2156,7 +2156,12 @@ async function handleActorAutocomplete(
     }
 }
 
+let actorAutocompleteEventsBound = false;
+
 function initActorAutocompleteEvents() {
+    if (actorAutocompleteEventsBound || typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    actorAutocompleteEventsBound = true;
+
     [1, 2].forEach(num => {
         const input = document.getElementById(`actor${num}-input`);
         const box = document.getElementById(`actor${num}-autocomplete`);
@@ -2266,8 +2271,10 @@ function initActorAutocompleteEvents() {
 }
 
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initActorAutocompleteEvents);
+    if (typeof runWhenDomReady === 'function') {
+        runWhenDomReady(initActorAutocompleteEvents);
+    } else if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initActorAutocompleteEvents, { once: true });
     } else {
         initActorAutocompleteEvents();
     }

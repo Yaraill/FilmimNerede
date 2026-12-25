@@ -116,9 +116,12 @@ async function ensureAdvancedPanelReady(page) {
         try {
             await page.click(toggleSelector);
         } catch (_) {}
-        if (!await page.$eval(toggleSelector, el => el.getAttribute('aria-expanded') === 'true')) {
-            await page.$eval(toggleSelector, el => el.click());
-        }
+        // Panel kodu ilk tıklamada yüklenebilir; hemen ikinci kez tıklamak yeni açılan paneli kapatır.
+        await page.waitForFunction(
+            selector => document.querySelector(selector)?.getAttribute('aria-expanded') === 'true',
+            { timeout: 2000 },
+            toggleSelector
+        ).catch(() => page.$eval(toggleSelector, el => el.click()));
     }
 
     // Açılma animasyonunun gerçekten bitmesini bekle.

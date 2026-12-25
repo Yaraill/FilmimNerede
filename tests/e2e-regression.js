@@ -444,7 +444,7 @@ if (collectionMatch) {
                 check(titleText.includes('E2E Movie Result'), 'Movie: Title matches (was: ' + titleText + ', cache: ' + cacheItem + ')');
                 
                 // H1. ADD TO WATCHLIST
-                window.toggleWatchlist(null, 70001);
+                await window.toggleWatchlist(null, 70001);
                 await waitRender();
                 
                 const wlRaw = localStorage.getItem('watchlist');

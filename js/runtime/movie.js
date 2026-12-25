@@ -1,3 +1,38 @@
+const COLOR_THIEF_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.0/color-thief.umd.js';
+const COLOR_THIEF_SRI_INTEGRITY = 'sha512-5gayFJH2if1OExccimIYUfygbKxdorNUfihQJtcwR2U1uDGf4JSw4PUmTOnssdCAIomst/UV5hoqO7U17c4M7w==';
+let colorThiefLoadPromise = null;
+
+function ensureColorThiefLoaded() {
+    if (typeof ColorThief === 'function') {
+        return Promise.resolve(ColorThief);
+    }
+    if (colorThiefLoadPromise) {
+        return colorThiefLoadPromise;
+    }
+    if (typeof document === 'undefined' || !document.head) {
+        return Promise.resolve(null);
+    }
+
+    colorThiefLoadPromise = new Promise(resolve => {
+        const script = document.createElement('script');
+        script.src = COLOR_THIEF_CDN_URL;
+        script.integrity = COLOR_THIEF_SRI_INTEGRITY;
+        script.crossOrigin = 'anonymous';
+        script.async = true;
+        script.onload = () => {
+            resolve(typeof ColorThief === 'function' ? ColorThief : null);
+        };
+        script.onerror = () => {
+            script.remove();
+            colorThiefLoadPromise = null;
+            resolve(null);
+        };
+        document.head.appendChild(script);
+    });
+
+    return colorThiefLoadPromise;
+}
+
 function normalizeImdbRating(value) {
     let numeric = null;
 
@@ -79,12 +114,6 @@ const movieCollectionInflight = new Map();
 let movieTrailerRequest = null;
 let mediaDetailPrefetchTimer = null;
 
-function createMovieAbortError() {
-    const err = new Error('The operation was aborted.');
-    err.name = 'AbortError';
-    return err;
-}
-
 function getShortLivedCacheEntry(cache, key, ttlMs) {
     if (!key) return null;
     const entry = cache.get(key);
@@ -125,78 +154,6 @@ function getCachedExtendedMediaDetail(mediaType, id) {
         key,
         MOVIE_DETAIL_CACHE_TTL_MS
     );
-}
-
-function runWithSharedInflight(inflightMap, key, signal, fetcher) {
-    if (signal?.aborted) {
-        return Promise.reject(createMovieAbortError());
-    }
-
-    let entry = inflightMap.get(key);
-    if (!entry || entry.controller?.signal?.aborted) {
-        const controller =
-            typeof AbortController === 'function'
-                ? new AbortController()
-                : null;
-        entry = {
-            subscribers: 0,
-            controller,
-            promise: null
-        };
-        entry.promise = Promise.resolve()
-            .then(() => fetcher(controller ? controller.signal : undefined))
-            .finally(() => {
-                if (inflightMap.get(key) === entry) {
-                    inflightMap.delete(key);
-                }
-            });
-        inflightMap.set(key, entry);
-    }
-
-    entry.subscribers += 1;
-
-    if (!signal) {
-        return entry.promise.finally(() => {
-            entry.subscribers = Math.max(0, entry.subscribers - 1);
-        });
-    }
-
-    return new Promise((resolve, reject) => {
-        let settled = false;
-
-        const onAbort = () => {
-            if (settled) return;
-            settled = true;
-            signal.removeEventListener('abort', onAbort);
-            entry.subscribers = Math.max(0, entry.subscribers - 1);
-            if (entry.subscribers === 0 && entry.controller) {
-                if (inflightMap.get(key) === entry) {
-                    inflightMap.delete(key);
-                }
-                entry.controller.abort();
-            }
-            reject(createMovieAbortError());
-        };
-
-        signal.addEventListener('abort', onAbort, { once: true });
-
-        entry.promise.then(
-            result => {
-                if (settled) return;
-                settled = true;
-                signal.removeEventListener('abort', onAbort);
-                entry.subscribers = Math.max(0, entry.subscribers - 1);
-                resolve(result);
-            },
-            error => {
-                if (settled) return;
-                settled = true;
-                signal.removeEventListener('abort', onAbort);
-                entry.subscribers = Math.max(0, entry.subscribers - 1);
-                reject(error);
-            }
-        );
-    });
 }
 
 async function fetchExtendedMediaDetail(mediaType, id, signal) {
@@ -584,12 +541,14 @@ async function renderMovie(
     posterImgElem.crossOrigin = 'anonymous';
     posterImgElem.alt = detailTitle;
 
-    // Dynamic Theme (ColorThief)
+    // Dynamic Theme (ColorThief - on demand)
+    ensureColorThiefLoaded();
     posterImgElem.onload = function() {
         if (!isRouteContextCurrent(routeContext, 'movie', movieId)) return;
-        try {
-            if (typeof ColorThief !== 'undefined') {
-                const colorThief = new ColorThief();
+        ensureColorThiefLoaded().then(ColorThiefCtor => {
+            if (!ColorThiefCtor || !isRouteContextCurrent(routeContext, 'movie', movieId)) return;
+            try {
+                const colorThief = new ColorThiefCtor();
                 const color = colorThief.getColor(posterImgElem);
                 if (color) {
                     document.documentElement.style.setProperty('--primary-color', `rgb(${color[0]}, ${color[1]}, ${color[2]})`);
@@ -600,10 +559,10 @@ async function renderMovie(
                     const accentB = Math.min(255, color[2] + 50);
                     document.documentElement.style.setProperty('--accent-color', `rgb(${accentR}, ${accentG}, ${accentB})`);
                 }
+            } catch(e) {
+                console.log("ColorThief couldn't extract color:", e);
             }
-        } catch(e) {
-            console.log("ColorThief couldn't extract color:", e);
-        }
+        });
     };
 
     const showPoster = posterUrl => {
@@ -656,6 +615,10 @@ async function renderMovie(
         }
         if (typeof syncImdbRatingToProfileStorage === 'function') {
             syncImdbRatingToProfileStorage(movieId, item.media_type, imdbId, rating);
+        } else if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('profile')
+                .then(() => syncImdbRatingToProfileStorage(movieId, item.media_type, imdbId, rating))
+                .catch(err => console.error('IMDb puanı profile yazılamadı:', err));
         }
     };
 
@@ -1008,7 +971,9 @@ async function renderMovie(
         'recentlyViewed',
         JSON.stringify(recent)
     );
-    renderRecentlyViewed(routeContext);
+    if (typeof renderRecentlyViewed === 'function' && !renderRecentlyViewed.__lazyStub) {
+        renderRecentlyViewed(routeContext);
+    }
 
     const castContainer = document.getElementById('details-cast');
     const recContainer = document.getElementById('details-recommendations');
@@ -1455,36 +1420,49 @@ async function renderMovie(
                                 return;
                             }
 
-                            try {
-                                const colorThief =
-                                    new ColorThief();
-
-                                const color =
-                                    colorThief.getColor(
-                                        img
-                                    );
-
-                                const rgb =
-                                    `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
-
-                                const dirBadge =
-                                    document.getElementById(
-                                        'director-badge-container'
-                                    );
-
-                                if (dirBadge) {
-                                    dirBadge.style.background =
-                                        rgb;
-
-                                    dirBadge.style.boxShadow =
-                                        `0 4px 15px rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.5)`;
-
-                                    dirBadge.style.border =
-                                        `1px solid rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
+                            ensureColorThiefLoaded().then(ColorThiefCtor => {
+                                if (
+                                    !ColorThiefCtor ||
+                                    !isRouteContextCurrent(
+                                        routeContext,
+                                        'movie',
+                                        movieId
+                                    )
+                                ) {
+                                    return;
                                 }
-                            } catch (error) {
-                                // Tema rengi opsiyonel.
-                            }
+
+                                try {
+                                    const colorThief =
+                                        new ColorThiefCtor();
+
+                                    const color =
+                                        colorThief.getColor(
+                                            img
+                                        );
+
+                                    const rgb =
+                                        `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
+
+                                    const dirBadge =
+                                        document.getElementById(
+                                            'director-badge-container'
+                                        );
+
+                                    if (dirBadge) {
+                                        dirBadge.style.background =
+                                            rgb;
+
+                                        dirBadge.style.boxShadow =
+                                            `0 4px 15px rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.5)`;
+
+                                        dirBadge.style.border =
+                                            `1px solid rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.8)`;
+                                    }
+                                } catch (e) {
+                                    // Tema rengi opsiyonel.
+                                }
+                            });
                         };
 
                         img.src =
