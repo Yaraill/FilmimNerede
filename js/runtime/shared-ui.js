@@ -366,8 +366,17 @@ function saveTvProgressMap(tvId, progressMap) {
         document.querySelector('#profile.active-tab, #tv-tracker-grid')) {
         renderTvTrackerSection();
     }
-    if (typeof refreshProfileWatchStats === 'function' && document.getElementById('profile-stats-container')) {
-        refreshProfileWatchStats();
+    const profileTab = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('profile')
+        : null;
+    const isProfileActive = Boolean(profileTab && profileTab.classList && profileTab.classList.contains('active-tab'));
+    if (isProfileActive &&
+        typeof refreshProfileWatchStats === 'function' &&
+        document.getElementById('profile-stats-container')) {
+        const activeRouteContext = typeof getActiveProfileRouteContext === 'function'
+            ? getActiveProfileRouteContext()
+            : null;
+        refreshProfileWatchStats(activeRouteContext);
     }
     return true;
 }
