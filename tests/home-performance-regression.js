@@ -1412,6 +1412,13 @@ async function runTest() {
                         scrollLeftWritesInTick: metrics.scrollLeftWritesInTick,
                         layoutReadsInTick: { ...metrics.layoutReadsInTick }
                     };
+                },
+                // Slow machines draw few frames right after load; wait for the expected movement instead of a fixed window
+                async until(condition, timeout = 5000) {
+                    const deadline = performance.now() + timeout;
+                    while (!condition() && performance.now() < deadline) {
+                        await new Promise(resolve => setTimeout(resolve, 25));
+                    }
                 }
             };
 
@@ -1531,6 +1538,7 @@ async function runTest() {
             window.__carouselMetrics.reset();
             const startScroll = actorsEl.scrollLeft;
             await new Promise(resolve => setTimeout(resolve, 350));
+            await window.__carouselMetrics.until(() => actorsEl.scrollLeft > startScroll);
 
             return {
                 ...window.__carouselMetrics.snapshot(),
@@ -1580,6 +1588,7 @@ async function runTest() {
             mockedState = 'visible';
             document.dispatchEvent(new Event('visibilitychange'));
             await new Promise(resolve => setTimeout(resolve, 250));
+            await window.__carouselMetrics.until(() => window.__carouselMetrics.snapshot().rafCallbacks > 0);
             const resumedSnapshot = window.__carouselMetrics.snapshot();
 
             delete document.visibilityState;
@@ -1607,20 +1616,23 @@ async function runTest() {
         await carouselPage.mouse.down();
         await carouselPage.mouse.move(dragPoint.x - 40, dragPoint.y, { steps: 4 });
         // Measured on this carousel only: the other one keeps scrolling on its own
-        const measureActorsScroll = () => carouselPage.evaluate(async () => {
+        const measureActorsScroll = expectMovement => carouselPage.evaluate(async expectMovement => {
             const actorsEl = document.getElementById('trending-actors-list');
             await new Promise(resolve => setTimeout(resolve, 100));
             const start = actorsEl.scrollLeft;
             await new Promise(resolve => setTimeout(resolve, 350));
+            if (expectMovement) {
+                await window.__carouselMetrics.until(() => actorsEl.scrollLeft !== start);
+            }
             return {
                 moved: Math.abs(actorsEl.scrollLeft - start),
                 dragging: actorsEl.classList.contains('active'),
                 hovered: actorsEl.matches(':hover')
             };
-        });
-        const draggingState = await measureActorsScroll();
+        }, expectMovement);
+        const draggingState = await measureActorsScroll(false);
         await carouselPage.mouse.up();
-        const releasedState = await measureActorsScroll();
+        const releasedState = await measureActorsScroll(true);
 
         assert(
             draggingState.dragging && draggingState.moved === 0,
@@ -1673,6 +1685,7 @@ async function runTest() {
 
             window.__carouselMetrics.reset();
             await new Promise(resolve => setTimeout(resolve, 300));
+            await window.__carouselMetrics.until(() => window.__carouselMetrics.snapshot().scrollLeftWritesInTick > 0);
             return {
                 pathname: window.location.pathname,
                 collectionCardCount: collectionsEl.querySelectorAll('.movie-card').length,
