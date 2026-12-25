@@ -414,16 +414,16 @@ function renderProfileCinemaReport({ watchlist, ratedMovies, savedRatings, track
     body.innerHTML = `
         <div class="cinema-report-grid">
             <article class="cinema-report-card">
-                <h4>Puan Dağılımı (1–10)</h4>
+                <h3>Puan Dağılımı (1–10)</h3>
                 ${histogramHtml}
             </article>
             <article class="cinema-report-card">
-                <h4>Tür Analizi</h4>
+                <h3>Tür Analizi</h3>
                 ${genreHtml}
                 ${report.highestRatedGenre ? `<p class="cinema-highlight-pill">En Yüksek Puanlı Tür: ${escapeHtml(report.highestRatedGenre.name)} (★ ${escapeHtml(report.highestRatedGenre.avgRating)})</p>` : ''}
             </article>
             <article class="cinema-report-card">
-                <h4>Dönemler &amp; Kütüphane</h4>
+                <h3>Dönemler &amp; Kütüphane</h3>
                 ${decadeHtml}
                 <div class="cinema-pill-row">${libraryPills.map(pill => `<span class="cinema-pill">${escapeHtml(pill)}</span>`).join('')}</div>
             </article>
@@ -529,14 +529,144 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
     }
 
     if (document.getElementById('profile') && document.getElementById('profile').classList.contains('active-tab')) {
+        const watchlistGrid = document.getElementById('watchlist-grid');
+        const activeEl = document.activeElement;
+        const focusOrigin = watchlistGrid && watchlistGrid.contains(activeEl)
+            ? activeEl
+            : (watchlistGrid && btnElem && watchlistGrid.contains(btnElem) ? btnElem : null);
+        let removedCardIndex = -1;
+        if (!isAdding && focusOrigin && watchlistGrid) {
+            const card = focusOrigin.closest?.('.movie-card');
+            if (card) {
+                const cardsBefore = Array.from(watchlistGrid.querySelectorAll('.movie-card'));
+                removedCardIndex = cardsBefore.indexOf(card);
+            }
+        }
+
         refreshProfileWatchStats(lastProfileRouteContext);
         renderProfileCollectionSection('watchlist', lastProfileRouteContext);
+
+        if (removedCardIndex !== -1 && watchlistGrid) {
+            const remainingCards = Array.from(watchlistGrid.querySelectorAll('.movie-card'));
+            let focusTarget = null;
+            if (remainingCards.length > 0) {
+                const targetCard = remainingCards[Math.min(removedCardIndex, remainingCards.length - 1)];
+                focusTarget = targetCard.querySelector('.btn-heart, .movie-title-btn, button:not([disabled]), a[href]');
+            } else {
+                focusTarget = document.getElementById('profile-watchlist') ||
+                    document.getElementById('profile') ||
+                    document.getElementById('main-content');
+            }
+            if (focusTarget && typeof focusTarget.focus === 'function') {
+                focusTarget.focus({ preventScroll: true });
+            }
+        }
     }
+
+    if (typeof announceA11y === 'function') {
+        const title = String(item.title || item.name || 'İçerik').trim();
+        announceA11y(
+            isAdding
+                ? `${title} izleme listenize eklendi.`
+                : `${title} izleme listenizden çıkarıldı.`
+        );
+    }
+}
+
+let rateMenuOutsideClickBound = false;
+
+function getRateMenuTrigger(id) {
+    return (
+        document.getElementById(`rate-btn-${id}`) ||
+        document.querySelector(`[aria-controls="rate-menu-${id}"]`) ||
+        document.getElementById(`rate-text-${id}`)?.closest('button') ||
+        null
+    );
+}
+
+function isRateMenuOpen(menu) {
+    return Boolean(menu && menu.style.display && menu.style.display !== 'none');
+}
+
+function closeRateMenu(id, { restoreFocus = false } = {}) {
+    const menu = document.getElementById(`rate-menu-${id}`);
+    const trigger = getRateMenuTrigger(id);
+    const wasOpen = isRateMenuOpen(menu);
+    if (menu) {
+        menu.style.display = 'none';
+    }
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', 'false');
+    }
+    if (restoreFocus && trigger && typeof trigger.focus === 'function') {
+        trigger.focus();
+    }
+    return wasOpen;
+}
+
+function closeOpenRateMenus({ container = document, restoreFocus = false } = {}) {
+    const scope = container || document;
+    const menus = scope.querySelectorAll('[id^="rate-menu-"]');
+    let closedAny = false;
+    let focusTarget = null;
+
+    menus.forEach(menu => {
+        if (!isRateMenuOpen(menu)) return;
+        const id = menu.id.replace(/^rate-menu-/, '');
+        const trigger = getRateMenuTrigger(id);
+        menu.style.display = 'none';
+        if (trigger) {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (!focusTarget) {
+                focusTarget = trigger;
+            }
+        }
+        closedAny = true;
+    });
+
+    if (closedAny && restoreFocus && focusTarget && typeof focusTarget.focus === 'function') {
+        focusTarget.focus();
+    }
+    return closedAny;
+}
+
+function handleRateMenuOutsideClick(event) {
+    const openMenus = Array.from(document.querySelectorAll('[id^="rate-menu-"]')).filter(isRateMenuOpen);
+    if (!openMenus.length) return;
+
+    openMenus.forEach(menu => {
+        const id = menu.id.replace(/^rate-menu-/, '');
+        const trigger = getRateMenuTrigger(id);
+        if (menu.contains(event.target) || (trigger && trigger.contains(event.target))) {
+            return;
+        }
+        closeRateMenu(id, { restoreFocus: false });
+    });
+}
+
+function ensureRateMenuOutsideClickListener() {
+    if (rateMenuOutsideClickBound) return;
+    document.addEventListener('click', handleRateMenuOutsideClick);
+    rateMenuOutsideClickBound = true;
 }
 
 function toggleRateMenu(id) {
     const menu = document.getElementById(`rate-menu-${id}`);
-    if (menu) menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
+    if (!menu) return;
+    const trigger = getRateMenuTrigger(id);
+    const currentlyOpen = isRateMenuOpen(menu);
+
+    if (currentlyOpen) {
+        closeRateMenu(id, { restoreFocus: true });
+        return;
+    }
+
+    closeOpenRateMenus({ restoreFocus: false });
+    menu.style.display = 'flex';
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', 'true');
+    }
+    ensureRateMenuOutsideClickListener();
 }
 
 // Kart ızgaralarını yeniden çizmeden puan rozetlerini günceller; her kart kendi medya türünün puanını okur.
@@ -634,13 +764,24 @@ function saveRating(id, rating, mediaType = null) {
 
     const textSpan = document.getElementById(`rate-text-${safeId}`);
     if (textSpan) textSpan.innerText = `Puanım: ${safeRating}/10`;
-    const btn = textSpan ? textSpan.parentElement : null;
+    const btn = getRateMenuTrigger(safeId) || (textSpan ? textSpan.parentElement : null);
     if (btn) {
         btn.classList.add('active');
         btn.classList.remove('inactive');
     }
-    const menu = document.getElementById(`rate-menu-${safeId}`);
-    if (menu) menu.style.display = 'none';
+    document.querySelectorAll(`#rate-menu-${safeId} button[data-rating]`).forEach(opt => {
+        const isSelected = Number(opt.dataset.rating) === safeRating;
+        opt.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
+    closeRateMenu(safeId, { restoreFocus: true });
+    if (typeof announceA11y === 'function') {
+        const title = String(item?.title || item?.name || '').trim();
+        announceA11y(
+            title
+                ? `${title} için 10 üzerinden ${safeRating} puan kaydedildi.`
+                : `10 üzerinden ${safeRating} puan kaydedildi.`
+        );
+    }
 }
 
 function removeRating(id, mediaType = null) {
@@ -720,13 +861,23 @@ function removeRating(id, mediaType = null) {
 
     const textSpan = document.getElementById(`rate-text-${safeId}`);
     if (textSpan) textSpan.innerText = "İzledim / Puan Ver";
-    const btn = textSpan ? textSpan.parentElement : null;
+    const btn = getRateMenuTrigger(safeId) || (textSpan ? textSpan.parentElement : null);
     if (btn) {
         btn.classList.remove('active');
         btn.classList.add('inactive');
     }
-    const menu = document.getElementById(`rate-menu-${safeId}`);
-    if (menu) menu.style.display = 'none';
+    document.querySelectorAll(`#rate-menu-${safeId} button[data-rating]`).forEach(opt => {
+        opt.setAttribute('aria-pressed', 'false');
+    });
+    closeRateMenu(safeId, { restoreFocus: true });
+    if (typeof announceA11y === 'function') {
+        const title = String(item?.title || item?.name || '').trim();
+        announceA11y(
+            title
+                ? `${title} puanı silindi.`
+                : 'Puan silindi.'
+        );
+    }
 }
 
 function renderRecentlyViewed(routeContext = null) {
@@ -1281,6 +1432,32 @@ function setProfileSyncStatus(message, state = '') {
     status.dataset.state = state;
 }
 
+function setProfileSyncInputInvalid(message) {
+    const input = document.getElementById('profile-sync-code-input');
+    const status = document.getElementById('profile-sync-status');
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.setInvalid === 'function') {
+        ariaHelper.setInvalid(input, status, message, { state: 'error' });
+    } else {
+        setProfileSyncStatus(message, 'error');
+    }
+}
+
+function clearProfileSyncInputInvalid(clearMessage = false) {
+    const input = document.getElementById('profile-sync-code-input');
+    const status = document.getElementById('profile-sync-status');
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.clearInvalid === 'function') {
+        ariaHelper.clearInvalid(
+            input,
+            status,
+            clearMessage ? { clearMessage: true, state: '' } : {}
+        );
+    } else if (clearMessage) {
+        setProfileSyncStatus('');
+    }
+}
+
 function clearProfileSyncCountdown() {
     if (profileSyncCountdownTimer !== null) {
         clearInterval(profileSyncCountdownTimer);
@@ -1328,12 +1505,14 @@ function startProfileSyncCountdown() {
 function openProfileSyncModal() {
     const modal = document.getElementById('profile-sync-modal');
     if (!modal) return;
-    setProfileSyncStatus('');
+    clearProfileSyncInputInvalid(true);
     if (lastGeneratedSyncCode && lastGeneratedSyncExpiresAt > 0) {
         startProfileSyncCountdown();
     }
     if (window.ModalManager && typeof window.ModalManager.openModal === 'function') {
-        window.ModalManager.openModal(modal, document.getElementById('profile-sync-open-btn'));
+        window.ModalManager.openModal(modal, document.getElementById('profile-sync-open-btn'), {
+            onClose: clearProfileSyncCountdown
+        });
         return;
     }
     modal.classList.add('active');
@@ -1456,10 +1635,11 @@ async function redeemProfileSyncCode() {
     const redeemButton = document.getElementById('profile-sync-redeem-btn');
     const code = String(input?.value || '').trim().toUpperCase().replace(/[\s-]+/g, '');
     if (!PROFILE_SYNC_CODE_REGEX.test(code)) {
-        setProfileSyncStatus('Lütfen 6 karakterlik geçerli bir aktarım kodu girin.', 'error');
+        setProfileSyncInputInvalid('Lütfen 6 karakterlik geçerli bir aktarım kodu girin.');
         return;
     }
     if (window.location?.protocol === 'file:') {
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Cihaz aktarımı yalnızca canlı sunucu (http/https) üzerinde çalışır.', 'error');
         return;
     }
@@ -1467,16 +1647,20 @@ async function redeemProfileSyncCode() {
     if (mode === 'replace' && !window.confirm(
         'Bu işlem mevcut FilmimNerede verilerinizi aktarılan profille değiştirecek. Devam edilsin mi?'
     )) {
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Profil aktarımı iptal edildi.');
         return;
     }
 
+    clearProfileSyncInputInvalid();
     if (redeemButton) redeemButton.disabled = true;
     setProfileSyncStatus('Profil aktarılıyor…');
     try {
         const { response, data } = await postProfileSyncRequest({ action: 'redeem', code });
         if (response.status !== 200) {
-            throw new Error(data?.error || 'Aktarım kodu geçersiz veya süresi dolmuş.');
+            const error = new Error(data?.error || 'Aktarım kodu geçersiz veya süresi dolmuş.');
+            error.isInvalidSyncCode = response.status === 400 || response.status === 404 || response.status === 422;
+            throw error;
         }
         const importedData = validateProfileBackupPayload(data?.backup);
         const nextData = mode === 'merge'
@@ -1485,10 +1669,16 @@ async function redeemProfileSyncCode() {
         writeProfileBackupData(nextData);
         loadProfile();
         if (typeof syncMyPlatformsUi === 'function') syncMyPlatformsUi();
+        clearProfileSyncInputInvalid();
         setProfileSyncStatus('Profil başarıyla aktarıldı!', 'success');
         if (typeof announceA11y === 'function') announceA11y('Profil başarıyla aktarıldı.');
     } catch (error) {
-        setProfileSyncStatus(error.message || 'Aktarım kodu geçersiz veya süresi dolmuş.', 'error');
+        const message = error.message || 'Aktarım kodu geçersiz veya süresi dolmuş.';
+        if (error?.isInvalidSyncCode) {
+            setProfileSyncInputInvalid(message);
+        } else {
+            setProfileSyncStatus(message, 'error');
+        }
     } finally {
         if (redeemButton) redeemButton.disabled = false;
     }
@@ -2567,6 +2757,9 @@ function bindProfileListControls() {
     const syncCodeInput = document.getElementById('profile-sync-code-input');
     if (syncCodeInput && syncCodeInput.dataset.bound !== 'true') {
         syncCodeInput.dataset.bound = 'true';
+        syncCodeInput.addEventListener('input', () => {
+            clearProfileSyncInputInvalid();
+        });
         syncCodeInput.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();
@@ -4554,7 +4747,14 @@ function openShareListBuilder(initialDraft = null, options = null) {
     document.getElementById('share-list-library-section').hidden = !library.length;
     renderShareListDraft();
     renderShareListPreview(shareListDraft.items[0] || library[0]);
-    manager.openModal(modal);
+    manager.openModal(modal, null, {
+        onClose: () => {
+            cancelShareListSearch();
+            shareListLastSearchResults = [];
+            shareListDraftInitialSignature = '';
+            hideShareListPersonBar();
+        }
+    });
     loadShareListPreviewGenres();
 }
 

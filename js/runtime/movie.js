@@ -724,12 +724,14 @@ async function renderMovie(
 
             if (renderedCount > 0) {
                 const separator = document.createElement('span');
+                separator.setAttribute('aria-hidden', 'true');
                 separator.style.cssText = 'color:var(--text-muted);font-size:0.7rem;margin:0 5px;';
                 separator.textContent = '•';
                 genresContainer.appendChild(separator);
             }
 
-            const badge = document.createElement('span');
+            const badge = document.createElement('button');
+            badge.type = 'button';
             badge.className = 'genre-badge';
             badge.title = 'Bu türde ara';
             badge.textContent = genreName;
@@ -1012,8 +1014,8 @@ async function renderMovie(
     const recContainer = document.getElementById('details-recommendations');
     const videoBgContainer = document.getElementById('video-bg-container');
 
-    castContainer.innerHTML = "<div style='color:#ccc'>Oyuncular yükleniyor...</div>";
-    if (recContainer) recContainer.innerHTML = "<div style='color:#ccc'>Öneriler yükleniyor...</div>";
+    castContainer.innerHTML = '<div class="status-text-muted">Oyuncular yükleniyor...</div>';
+    if (recContainer) recContainer.innerHTML = '<div class="status-text-muted">Öneriler yükleniyor...</div>';
 
     fullDataPromise
         .then(async fullData => {
@@ -1384,7 +1386,7 @@ async function renderMovie(
                         'fas fa-bullhorn';
 
                     directorIcon.style.cssText =
-                        'color:var(--accent-color);' +
+                        'color:var(--accent-text);' +
                         'margin-right:5px;';
 
                     directorLink.setAttribute('role', 'button');
@@ -1639,7 +1641,7 @@ async function renderMovie(
                     );
                 } else {
                     castContainer.innerHTML =
-                        "<div style='color:#ccc'>Oyuncu bilgisi bulunamadı.</div>";
+                        '<div class="status-text-muted">Oyuncu bilgisi bulunamadı.</div>';
                 }
             }
 
@@ -1807,7 +1809,7 @@ async function renderMovie(
                     );
                 } else {
                     recContainer.innerHTML =
-                        "<div style='color:#ccc'>Öneri bulunamadı.</div>";
+                        '<div class="status-text-muted">Öneri bulunamadı.</div>';
                 }
             }
 
@@ -2214,7 +2216,7 @@ async function renderMovie(
         }).catch(err => {
             if (err.name === 'AbortError' || !isRouteContextCurrent(routeContext, 'movie', movieId)) return;
             console.error("Full fetch error", err);
-            castContainer.innerHTML = "<div style='color:red'>Veriler çekilemedi.</div>";
+            castContainer.innerHTML = '<div class="status-text-danger">Veriler çekilemedi.</div>';
         });
     } catch (error) {
         if (error.name === 'AbortError') return;
@@ -2345,12 +2347,15 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
             <div style="position:relative; width:100%; margin-top: 10px;">
                 <button
                     type="button"
+                    id="rate-btn-${item.id}"
                     data-action="toggle-rate-menu"
                     data-id="${item.id}"
                     class="btn-watchlist ${rateClass}"
+                    aria-expanded="false"
+                    aria-controls="rate-menu-${item.id}"
                     style="width:100%;"
                 >
-                    <i class="fas fa-star"></i>
+                    <i class="fas fa-star" aria-hidden="true"></i>
                     <span id="rate-text-${item.id}">
                         ${rateText}
                     </span>
@@ -2364,7 +2369,7 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
                         [1,2,3,4,5,6,7,8,9,10]
                             .map(
                                 n =>
-                                    `<button type="button" data-action="save-rating" data-id="${item.id}" data-rating="${n}" data-type="${safeActionMediaType}" style="width:28px; height:28px; border-radius:5px; background:var(--primary-color); color:white; border:none; cursor:pointer;">${n}</button>`
+                                    `<button type="button" data-action="save-rating" data-id="${item.id}" data-rating="${n}" data-type="${safeActionMediaType}" aria-label="10 üzerinden ${n} puan ver" aria-pressed="${myRating === n ? 'true' : 'false'}" style="width:28px; height:28px; border-radius:5px; background:var(--primary-fill); color:#ffffff; border:none; cursor:pointer;">${n}</button>`
                             )
                             .join('')
                     }
@@ -2477,6 +2482,7 @@ async function openTrailer(
     container.innerHTML =
         "<div style='color:white;text-align:center;padding-top:20%;font-size:1.2rem'>Fragman Aranıyor...</div>";
 
+    modal.setAttribute('aria-modal', 'true');
     const trailerTrigger = document.activeElement;
     if (window.ModalManager) {
         window.ModalManager.openModal(modal, trailerTrigger);
@@ -2604,7 +2610,7 @@ async function openTrailer(
             return;
         }
         container.innerHTML =
-            "<div style='color:red;text-align:center;padding-top:20%;'>Fragman yüklenirken hata oluştu!</div>";
+            '<div class="status-text-danger" style="text-align:center;padding-top:20%;">Fragman yüklenirken hata oluştu!</div>';
     } finally {
         if (movieTrailerRequest === requestToken) {
             movieTrailerRequest = null;
@@ -2641,9 +2647,15 @@ function togglePiP(event) {
         'pip-mode',
         enteringPip
     );
+    modal.setAttribute(
+        'aria-modal',
+        enteringPip
+            ? 'false'
+            : 'true'
+    );
 
+    // Delege dinleyicide event.currentTarget document olur
     const pipBtn =
-        event?.currentTarget ||
         modal.querySelector(
             '.pip-btn'
         );
@@ -2756,6 +2768,10 @@ function closeTrailer(event, force = false) {
 
         modal.classList.remove(
             'pip-mode'
+        );
+        modal.setAttribute(
+            'aria-modal',
+            'true'
         );
 
         const pipBtn =
@@ -3063,11 +3079,15 @@ async function loadSeasonEpisodes(tvId, seasonNumber, routeContext = null, showM
                 card.classList.toggle('episode-watched', isWatched);
                 watchButton.classList.toggle('watched', isWatched);
                 watchButton.setAttribute('aria-pressed', String(isWatched));
-                watchButton.setAttribute('aria-label', `${safeSeasonNumber}. Sezon ${number}. Bölümü ${isWatched ? 'izlendi işaretini kaldır' : 'izlendi olarak işaretle'}`);
+                const visibleLabel = isWatched ? 'İzlendi' : 'İzledim';
+                watchButton.setAttribute(
+                    'aria-label',
+                    buildContextualAriaLabel(visibleLabel, `${safeSeasonNumber}. Sezon ${number}. Bölüm`)
+                );
                 const watchIcon = document.createElement('i');
                 watchIcon.className = isWatched ? 'fas fa-check-circle' : 'far fa-check-circle';
                 watchIcon.setAttribute('aria-hidden', 'true');
-                watchButton.replaceChildren(watchIcon, isWatched ? ' İzlendi' : ' İzledim');
+                watchButton.replaceChildren(watchIcon, ` ${visibleLabel}`);
                 const hideMarkUpTo = number <= 1 || number < firstUnwatched;
                 if (hideMarkUpTo && document.activeElement === markUpToButton) watchButton.focus();
                 markUpToButton.hidden = hideMarkUpTo;

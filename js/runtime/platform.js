@@ -76,37 +76,85 @@ function normalizeYearFilterValue(rawValue) {
     return parsed ? parsed.value : PLATFORM_FILTER_DEFAULTS.year;
 }
 
-function applyCustomYearFilter(rawFrom, rawTo) {
+function clearYearFilterValidationError() {
+    const fromInput = document.getElementById('yearFromInput');
+    const toInput = document.getElementById('yearToInput');
     const errorEl = document.getElementById('yearFilterError');
-    const showYearError = message => {
-        if (!errorEl) return;
-        errorEl.textContent = message;
-        errorEl.hidden = false;
+    const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+    if (ariaHelper && typeof ariaHelper.clearInvalid === 'function') {
+        ariaHelper.clearInvalid([fromInput, toInput], errorEl, {
+            clearMessage: true,
+            toggleHidden: true
+        });
+    } else if (errorEl) {
+        errorEl.hidden = true;
+        errorEl.textContent = '';
+    }
+}
+
+function applyCustomYearFilter(rawFrom, rawTo) {
+    const fromInput = document.getElementById('yearFromInput');
+    const toInput = document.getElementById('yearToInput');
+    const errorEl = document.getElementById('yearFilterError');
+    const showYearError = (invalidInputs, message) => {
+        clearYearFilterValidationError();
+        const ariaHelper = typeof window !== 'undefined' ? window.FormValidationAria : null;
+        if (ariaHelper && typeof ariaHelper.setInvalid === 'function') {
+            ariaHelper.setInvalid(invalidInputs, errorEl, message, { toggleHidden: true });
+        } else if (errorEl) {
+            errorEl.textContent = message;
+            errorEl.hidden = false;
+        }
     };
 
     const fromStr = String(rawFrom ?? '').trim();
     const toStr = String(rawTo ?? '').trim();
 
     if (!fromStr && !toStr) {
+        clearYearFilterValidationError();
         syncPlatformSelect('yearFilter', '');
         applyPlatformFilters();
         return true;
     }
 
-    if ((fromStr && !/^\d{4}$/.test(fromStr)) || (toStr && !/^\d{4}$/.test(toStr))) {
-        showYearError(`${PLATFORM_MIN_YEAR} - ${PLATFORM_MAX_YEAR} arası 4 haneli yıl girin.`);
+    const fields = [
+        { str: fromStr, input: fromInput, label: 'Başlangıç' },
+        { str: toStr, input: toInput, label: 'Bitiş' }
+    ];
+    const invalidInputs = [];
+    const invalidLabels = [];
+    let hasFormatError = false;
+    let hasRangeError = false;
+
+    fields.forEach(field => {
+        if (!field.str) return;
+        if (!/^\d{4}$/.test(field.str)) {
+            hasFormatError = true;
+            invalidInputs.push(field.input);
+            invalidLabels.push(field.label);
+            return;
+        }
+        const parsedYear = Number.parseInt(field.str, 10);
+        if (parsedYear < PLATFORM_MIN_YEAR || parsedYear > PLATFORM_MAX_YEAR) {
+            hasRangeError = true;
+            invalidInputs.push(field.input);
+            invalidLabels.push(field.label);
+        }
+    });
+
+    if (invalidLabels.length > 0) {
+        const subject = invalidLabels.length === 2
+            ? 'Başlangıç ve Bitiş yılları'
+            : `${invalidLabels[0]} yılı`;
+        const message = hasFormatError
+            ? `${subject} için ${PLATFORM_MIN_YEAR} - ${PLATFORM_MAX_YEAR} arası 4 haneli yıl girin.`
+            : `${subject} ${PLATFORM_MIN_YEAR} ile ${PLATFORM_MAX_YEAR} arasında olmalı.`;
+        showYearError(invalidInputs, message);
         return false;
     }
 
     const fromNum = fromStr ? Number.parseInt(fromStr, 10) : null;
     const toNum = toStr ? Number.parseInt(toStr, 10) : null;
-    if (
-        (fromNum !== null && (fromNum < PLATFORM_MIN_YEAR || fromNum > PLATFORM_MAX_YEAR)) ||
-        (toNum !== null && (toNum < PLATFORM_MIN_YEAR || toNum > PLATFORM_MAX_YEAR))
-    ) {
-        showYearError(`Yıl ${PLATFORM_MIN_YEAR} ile ${PLATFORM_MAX_YEAR} arasında olmalı.`);
-        return false;
-    }
 
     let nextValue = '';
     if (fromNum !== null && toNum !== null) {
@@ -117,6 +165,7 @@ function applyCustomYearFilter(rawFrom, rawTo) {
         nextValue = String(fromNum ?? toNum);
     }
 
+    clearYearFilterValidationError();
     syncPlatformSelect('yearFilter', nextValue);
     applyPlatformFilters();
     return true;
@@ -134,11 +183,7 @@ if (typeof document !== 'undefined') {
             const input = document.getElementById(inputId);
             if (!input) return;
             input.addEventListener('input', () => {
-                const err = document.getElementById('yearFilterError');
-                if (err) {
-                    err.hidden = true;
-                    err.textContent = '';
-                }
+                clearYearFilterValidationError();
             });
             input.addEventListener('keydown', e => {
                 if (e.key === 'Enter') {
@@ -551,11 +596,7 @@ function syncPlatformSelect(selectId, value) {
         const fromInput = document.getElementById('yearFromInput');
         const toInput = document.getElementById('yearToInput');
         const clearBtn = document.getElementById('yearRangeClearBtn');
-        const yearErr = document.getElementById('yearFilterError');
-        if (yearErr) {
-            yearErr.hidden = true;
-            yearErr.textContent = '';
-        }
+        clearYearFilterValidationError();
         const parsedSynced = parseYearFilterValue(resolvedYear);
         if (fromInput && toInput) {
             if (parsedSynced?.mode === 'single') {
@@ -657,10 +698,13 @@ function syncPlatformMediaType(media) {
     document
         .querySelectorAll('.segment-btn[data-media-type]')
         .forEach(button => {
-            button.classList.toggle(
-                'active',
-                button.dataset.mediaType === media
-            );
+            const isPressed = button.dataset.mediaType === media;
+            if (typeof syncPressedState === 'function') {
+                syncPressedState(button, isPressed);
+            } else {
+                button.classList.toggle('active', isPressed);
+                button.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+            }
         });
 }
 
@@ -683,12 +727,15 @@ function syncPlatformGenres(genres) {
                     selectedGenreSet.has(part)
                 );
 
-        button.classList.toggle(
-            'active',
-            value === ''
-                ? selectedGenres.length === 0
-                : matchesSelectedGenre
-        );
+        const isPressed = value === ''
+            ? selectedGenres.length === 0
+            : matchesSelectedGenre;
+        if (typeof syncPressedState === 'function') {
+            syncPressedState(button, isPressed);
+        } else {
+            button.classList.toggle('active', isPressed);
+            button.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+        }
     });
 
     const genrePillContainer =
@@ -765,7 +812,14 @@ function syncPlatformGenres(genres) {
             button.type = 'button';
 
             button.className =
-                'genre-pill-btn route-only-genre-pill active';
+                'genre-pill-btn route-only-genre-pill';
+
+            if (typeof syncPressedState === 'function') {
+                syncPressedState(button, true);
+            } else {
+                button.classList.add('active');
+                button.setAttribute('aria-pressed', 'true');
+            }
 
             button.textContent =
                 genreName;
@@ -802,10 +856,13 @@ function syncSingleProviderFilter(providerId) {
     currentProvider = providerId;
     syncPlatformSelect('providerFilter', String(providerId));
     document.querySelectorAll('.provider-filter-btn').forEach(button => {
-        button.classList.toggle(
-            'active',
-            button.id === `btn-prov-${providerId}` && providerId > 0
-        );
+        const isPressed = button.id === `btn-prov-${providerId}` && providerId > 0;
+        if (typeof syncPressedState === 'function') {
+            syncPressedState(button, isPressed);
+        } else {
+            button.classList.toggle('active', isPressed);
+            button.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+        }
     });
 }
 
@@ -821,10 +878,18 @@ function resetPlatformView(routeContext = null) {
     ) {
         // Preserve existing search results on history back/forward
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-        document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
         document.getElementById('platform').classList.add('active-tab');
         const platformLink = document.querySelector('.nav-links a[data-tab="platform"]');
-        if (platformLink) platformLink.classList.add('active');
+        if (typeof setActiveNavCurrent === 'function') {
+            setActiveNavCurrent(platformLink);
+        } else {
+            document.querySelectorAll('.nav-links a').forEach(link => {
+                const isCurrent = Boolean(platformLink && link === platformLink);
+                link.classList.toggle('active', isCurrent);
+                if (isCurrent) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
+        }
         syncMyPlatformsUi();
         return;
     }
@@ -848,16 +913,6 @@ function resetPlatformView(routeContext = null) {
             );
 
         document
-            .querySelectorAll(
-                '.nav-links a'
-            )
-            .forEach(link =>
-                link.classList.remove(
-                    'active'
-                )
-            );
-
-        document
             .getElementById(
                 'platform'
             )
@@ -870,10 +925,15 @@ function resetPlatformView(routeContext = null) {
                 '.nav-links a[data-tab="platform"]'
             );
 
-        if (platformLink) {
-            platformLink.classList.add(
-                'active'
-            );
+        if (typeof setActiveNavCurrent === 'function') {
+            setActiveNavCurrent(platformLink);
+        } else {
+            document.querySelectorAll('.nav-links a').forEach(link => {
+                const isCurrent = Boolean(platformLink && link === platformLink);
+                link.classList.toggle('active', isCurrent);
+                if (isCurrent) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
         }
 
         syncMyPlatformsUi();
@@ -899,10 +959,18 @@ function resetPlatformView(routeContext = null) {
     }
     
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-    document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
     document.getElementById('platform').classList.add('active-tab');
     const platformLink = document.querySelector('.nav-links a[data-tab="platform"]');
-    if (platformLink) platformLink.classList.add('active');
+    if (typeof setActiveNavCurrent === 'function') {
+        setActiveNavCurrent(platformLink);
+    } else {
+        document.querySelectorAll('.nav-links a').forEach(link => {
+            const isCurrent = Boolean(platformLink && link === platformLink);
+            link.classList.toggle('active', isCurrent);
+            if (isCurrent) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute('aria-current');
+        });
+    }
     
     document.getElementById('top10-section').style.display = 'block';
     const platformSelector = document.querySelector('.platform-selector');
@@ -1267,6 +1335,9 @@ async function loadPlatformMovies(providerId = 0, reset = true, isFilterChange =
             if (reset) {
                 container.innerHTML = renderRuntimeFilterNotice(true);
                 container.style.minHeight = '';
+                if (typeof announceA11y === 'function') {
+                    announceA11y('Süre filtresi yalnızca filmler için geçerlidir. Dizileri görmek için süre filtresini kaldırın.');
+                }
             }
             return;
         }
@@ -1306,6 +1377,9 @@ async function loadPlatformMovies(providerId = 0, reset = true, isFilterChange =
             container.innerHTML = runtimeNotice + "<div class='loading'>Bu filtrelere uygun içerik bulunamadı.</div>";
             if (currentPage < maxTotalPages) {
                 document.getElementById('loadMoreBtn').style.display = 'inline-block';
+            }
+            if (typeof announceA11y === 'function') {
+                announceA11y('Bu filtrelere uygun içerik bulunamadı.');
             }
             return;
         }
@@ -1349,6 +1423,13 @@ async function loadPlatformMovies(providerId = 0, reset = true, isFilterChange =
             document.getElementById('loadMoreBtn').style.display = 'inline-block';
         }
         if (reset) container.style.minHeight = '';
+        if (typeof announceA11y === 'function' && allResults.length > 0) {
+            announceA11y(
+                reset
+                    ? `${allResults.length} sonuç listelendi.`
+                    : `${allResults.length} sonuç daha yüklendi.`
+            );
+        }
     } catch (error) {
         if (error.name === 'AbortError') return;
         if (requestGeneration !== platformRequestGeneration) return;
@@ -1361,6 +1442,9 @@ async function loadPlatformMovies(providerId = 0, reset = true, isFilterChange =
                 'İçerikler yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.',
                 error
             );
+            if (typeof announceA11y === 'function') {
+                announceA11y('İçerikler yüklenirken bir sorun oluştu. Lütfen tekrar deneyin.');
+            }
         }
     } finally {
         const spinner = document.getElementById('infinite-spinner');
@@ -1376,8 +1460,15 @@ function setMediaType(val, btn) {
     document.getElementById('mediaTypeFilter').value = val;
     // Update UI
     const siblings = btn.parentElement.querySelectorAll('.segment-btn');
-    siblings.forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
+    siblings.forEach(b => {
+        const isPressed = b === btn;
+        if (typeof syncPressedState === 'function') {
+            syncPressedState(b, isPressed);
+        } else {
+            b.classList.toggle('active', isPressed);
+            b.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+        }
+    });
     // Trigger filter
     applyPlatformFilters();
 }
@@ -1386,25 +1477,33 @@ let selectedGenres = [];
 
 function setGenre(val, btn) {
     const hepsiBtn = btn.parentElement.querySelector('.genre-pill-btn[data-genre=""]');
+    const setBtnPressed = (target, pressed) => {
+        if (!target) return;
+        if (typeof syncPressedState === 'function') {
+            syncPressedState(target, pressed);
+        } else {
+            target.classList.toggle('active', Boolean(pressed));
+            target.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        }
+    };
     
     if (val === '') {
         selectedGenres = [];
         const siblings = btn.parentElement.querySelectorAll('.genre-pill-btn');
-        siblings.forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        siblings.forEach(b => setBtnPressed(b, b === btn));
     } else {
-        if (hepsiBtn) hepsiBtn.classList.remove('active');
+        setBtnPressed(hepsiBtn, false);
         
         if (selectedGenres.includes(val)) {
             selectedGenres = selectedGenres.filter(g => g !== val);
-            btn.classList.remove('active');
+            setBtnPressed(btn, false);
         } else {
             selectedGenres.push(val);
-            btn.classList.add('active');
+            setBtnPressed(btn, true);
         }
         
         if (selectedGenres.length === 0) {
-            if (hepsiBtn) hepsiBtn.classList.add('active');
+            setBtnPressed(hepsiBtn, true);
         }
     }
     
@@ -1440,9 +1539,16 @@ function resetPlatformFilterControls() {
     const mtf = document.getElementById('mediaTypeFilter');
     if (mtf) mtf.value = 'all';
     
-    document.querySelectorAll('.segment-btn[data-media-type]').forEach(btn => btn.classList.remove('active'));
     const allMediaBtn = document.querySelector('.segment-btn[data-media-type="all"]');
-    if (allMediaBtn) allMediaBtn.classList.add('active');
+    document.querySelectorAll('.segment-btn[data-media-type]').forEach(btn => {
+        const isPressed = btn === allMediaBtn;
+        if (typeof syncPressedState === 'function') {
+            syncPressedState(btn, isPressed);
+        } else {
+            btn.classList.toggle('active', isPressed);
+            btn.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+        }
+    });
     
     syncPlatformSelect(
         'mediaTypeFilter',
@@ -1480,7 +1586,14 @@ function resetPlatformFilterControls() {
         );
 
     selectedGenres = [];
-    document.querySelectorAll('.genre-pill-btn').forEach(b => b.classList.remove('active'));
     const hepsiBtn = document.querySelector('.genre-pill-btn[data-genre=""]');
-    if (hepsiBtn) hepsiBtn.classList.add('active');
+    document.querySelectorAll('.genre-pill-btn').forEach(b => {
+        const isPressed = b === hepsiBtn;
+        if (typeof syncPressedState === 'function') {
+            syncPressedState(b, isPressed);
+        } else {
+            b.classList.toggle('active', isPressed);
+            b.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+        }
+    });
 }
