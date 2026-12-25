@@ -1,3 +1,249 @@
+const searchRuntimeInflightRequests = new Map();
+let searchRuntimeRateLimitUntil = 0;
+let activeSearchAbortController = null;
+let activeSearchAbortCleanup = null;
+
+function createSearchAbortError() {
+    if (typeof DOMException === 'function') {
+        return new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    return err;
+}
+
+function abortActiveSearch() {
+    if (typeof activeSearchAbortCleanup === 'function') {
+        activeSearchAbortCleanup();
+        activeSearchAbortCleanup = null;
+    }
+    if (activeSearchAbortController) {
+        const controller = activeSearchAbortController;
+        activeSearchAbortController = null;
+        if (!controller.signal.aborted) {
+            controller.abort();
+        }
+    }
+}
+
+function createLinkedSearchAbortController(parentSignal) {
+    if (typeof AbortController !== 'function') {
+        return null;
+    }
+    const controller = new AbortController();
+    if (parentSignal) {
+        if (parentSignal.aborted) {
+            controller.abort();
+        } else if (typeof parentSignal.addEventListener === 'function') {
+            const onParentAbort = () => {
+                if (!controller.signal.aborted) {
+                    controller.abort();
+                }
+            };
+            parentSignal.addEventListener('abort', onParentAbort, { once: true });
+            activeSearchAbortCleanup = () => {
+                if (typeof parentSignal.removeEventListener === 'function') {
+                    parentSignal.removeEventListener('abort', onParentAbort);
+                }
+            };
+        }
+    }
+    activeSearchAbortController = controller;
+    return controller;
+}
+
+function getCachedSearchMovieRuntime(movieId) {
+    const safeId = normalizeTmdbId(movieId);
+    if (!safeId) return null;
+
+    if (typeof getCachedPlatformMovieRuntime === 'function') {
+        const platformRuntime = getCachedPlatformMovieRuntime(safeId);
+        if (typeof platformRuntime === 'number' && Number.isFinite(platformRuntime) && platformRuntime > 0) {
+            return platformRuntime;
+        }
+    }
+
+    if (typeof getCachedExtendedMediaDetail === 'function') {
+        const extendedDetail = getCachedExtendedMediaDetail('movie', safeId);
+        const extendedRuntime = Number(extendedDetail?.runtime);
+        if (Number.isFinite(extendedRuntime) && extendedRuntime > 0) {
+            return extendedRuntime;
+        }
+    }
+
+    return null;
+}
+
+function parseSearchRuntimeRetryAfterMs(response) {
+    if (typeof parseProviderRetryAfterSeconds === 'function') {
+        return parseProviderRetryAfterSeconds(response) * 1000;
+    }
+    const rawHeader = typeof response?.headers?.get === 'function'
+        ? response.headers.get('Retry-After')
+        : '';
+    if (!rawHeader) return 5000;
+    const numeric = Number(rawHeader);
+    if (Number.isFinite(numeric) && numeric > 0) {
+        return Math.min(65, Math.max(1, Math.ceil(numeric))) * 1000;
+    }
+    const parsedDate = Date.parse(rawHeader);
+    if (Number.isFinite(parsedDate)) {
+        const diffSeconds = Math.ceil((parsedDate - Date.now()) / 1000);
+        return Math.min(65, Math.max(1, diffSeconds)) * 1000;
+    }
+    return 5000;
+}
+
+function waitSearchRetryWithAbort(ms, signal) {
+    if (ms <= 0) return Promise.resolve();
+    if (signal?.aborted) {
+        return Promise.reject(createSearchAbortError());
+    }
+    return new Promise((resolve, reject) => {
+        let timer = null;
+        const onAbort = () => {
+            if (timer !== null) clearTimeout(timer);
+            reject(createSearchAbortError());
+        };
+        if (signal && typeof signal.addEventListener === 'function') {
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+        timer = setTimeout(() => {
+            if (signal && typeof signal.removeEventListener === 'function') {
+                signal.removeEventListener('abort', onAbort);
+            }
+            resolve();
+        }, ms);
+    });
+}
+
+async function fetchSearchProviderData(cacheKey, mediaType, safeId, routeContext) {
+    if (typeof getCachedProviderData === 'function') {
+        const cached = getCachedProviderData(cacheKey);
+        if (cached !== null) {
+            return cached;
+        }
+    }
+
+    if (routeContext?.signal?.aborted) {
+        throw createSearchAbortError();
+    }
+
+    const requestUrl = `${BASE_URL}/${mediaType}/${safeId}/watch/providers`;
+
+    if (typeof enqueueProviderFetch === 'function') {
+        return await enqueueProviderFetch(
+            cacheKey,
+            requestUrl,
+            [],
+            routeContext
+        );
+    }
+
+    const response = await fetch(
+        requestUrl,
+        {
+            signal: routeContext?.signal
+        }
+    );
+
+    if (!response.ok) {
+        return null;
+    }
+
+    const providerData = await response.json();
+
+    if (typeof setCachedProviderData === 'function') {
+        setCachedProviderData(cacheKey, providerData);
+    }
+
+    return providerData;
+}
+
+async function fetchSearchMovieRuntime(movieId, signal) {
+    const safeId = normalizeTmdbId(movieId);
+    if (!safeId) return null;
+
+    const cachedRuntime = getCachedSearchMovieRuntime(safeId);
+    if (cachedRuntime !== null) {
+        return cachedRuntime;
+    }
+
+    if (signal?.aborted) {
+        throw createSearchAbortError();
+    }
+
+    const cacheKey = `movie:${safeId}`;
+    const fetcher = async fetchSignal => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (fetchSignal?.aborted) {
+                throw createSearchAbortError();
+            }
+
+            const rateLimitWaitMs = searchRuntimeRateLimitUntil - Date.now();
+            if (rateLimitWaitMs > 0) {
+                await waitSearchRetryWithAbort(rateLimitWaitMs, fetchSignal);
+            }
+
+            const recheckedRuntime = getCachedSearchMovieRuntime(safeId);
+            if (recheckedRuntime !== null) {
+                return recheckedRuntime;
+            }
+
+            const response = await fetch(
+                `${BASE_URL}/movie/${safeId}?language=tr-TR`,
+                {
+                    signal: fetchSignal
+                }
+            );
+
+            if (response.status === 429) {
+                const waitMs = parseSearchRuntimeRetryAfterMs(response);
+                searchRuntimeRateLimitUntil = Math.max(
+                    searchRuntimeRateLimitUntil,
+                    Date.now() + waitMs
+                );
+                if (attempt < 2) {
+                    const remainingWaitMs = Math.max(0, searchRuntimeRateLimitUntil - Date.now());
+                    await waitSearchRetryWithAbort(remainingWaitMs, fetchSignal);
+                    continue;
+                }
+                return null;
+            }
+
+            if (!response.ok) {
+                return null;
+            }
+
+            const detail = await response.json();
+            const runtime = Number(detail?.runtime);
+
+            if (!Number.isFinite(runtime) || runtime <= 0) {
+                return null;
+            }
+
+            if (typeof setCachedPlatformMovieRuntime === 'function') {
+                setCachedPlatformMovieRuntime(safeId, runtime);
+            }
+
+            return runtime;
+        }
+
+        return null;
+    };
+
+    if (typeof runWithSharedInflight === 'function') {
+        return runWithSharedInflight(
+            searchRuntimeInflightRequests,
+            cacheKey,
+            signal,
+            fetcher
+        );
+    }
+
+    return fetcher(signal);
+}
+
 function handleSearch(event) {
     if (event.key === "Enter") searchMovie();
 }
@@ -152,138 +398,114 @@ async function applySearchResultFilters(
 
     if (filterProviderIds.length > 0) {
         const region = 'TR';
+        const providerConcurrency =
+            typeof PROVIDER_MAX_CONCURRENT_REQUESTS === 'number' &&
+            PROVIDER_MAX_CONCURRENT_REQUESTS > 0
+                ? PROVIDER_MAX_CONCURRENT_REQUESTS
+                : 6;
 
-        const providerFiltered = [];
+        const providerMatches = new Array(filtered.length).fill(null);
+        let nextProviderIndex = 0;
 
-        for (
-            let index = 0;
-            index < filtered.length;
-            index += 10
-        ) {
-            const chunk =
-                filtered.slice(
-                    index,
-                    index + 10
-                );
+        async function providerWorker() {
+            while (nextProviderIndex < filtered.length) {
+                if (!isRequestCurrent()) {
+                    return;
+                }
 
-            const providerMatches =
-                await Promise.all(
-                    chunk.map(
-                        async item => {
-                            const safeId =
-                                normalizeTmdbId(
-                                    item?.id
-                                );
+                const idx = nextProviderIndex++;
+                const item = filtered[idx];
 
-                            const mediaType =
-                                normalizeMediaType(
-                                    item?.media_type
-                                );
+                const safeId =
+                    normalizeTmdbId(
+                        item?.id
+                    );
 
-                            if (
-                                !safeId ||
-                                !mediaType
-                            ) {
-                                return null;
-                            }
+                const mediaType =
+                    normalizeMediaType(
+                        item?.media_type
+                    );
 
-                            const cacheKey =
-                                `${mediaType}:${safeId}`;
+                if (
+                    !safeId ||
+                    !mediaType
+                ) {
+                    continue;
+                }
 
-                            let providerData =
-                                null;
+                const cacheKey =
+                    `${mediaType}:${safeId}`;
 
-                            try {
-                                if (
-                                    typeof providerDataCache !==
-                                        'undefined' &&
-                                    providerDataCache.has(
-                                        cacheKey
-                                    )
-                                ) {
-                                    providerData =
-                                        providerDataCache.get(
-                                            cacheKey
-                                        );
-                                } else {
-                                    const response =
-                                        await fetch(
-                                            `${BASE_URL}/${mediaType}/${safeId}/watch/providers`,
-                                            {
-                                                signal:
-                                                    routeContext
-                                                        ?.signal
-                                            }
-                                        );
+                try {
+                    const providerData =
+                        await fetchSearchProviderData(
+                            cacheKey,
+                            mediaType,
+                            safeId,
+                            routeContext
+                        );
 
-                                    providerData =
-                                        await response.json();
+                    if (!isRequestCurrent()) {
+                        return;
+                    }
 
-                                    if (
-                                        response.ok &&
-                                        typeof providerDataCache !==
-                                            'undefined'
-                                    ) {
-                                        providerDataCache.set(
-                                            cacheKey,
-                                            providerData
-                                        );
-                                    }
-                                }
+                    const regionData =
+                        providerData
+                            ?.results
+                            ?.[region];
 
-                                const regionData =
-                                    providerData
-                                        ?.results
-                                        ?.[region];
+                    const flatRate =
+                        Array.isArray(
+                            regionData
+                                ?.flatrate
+                        )
+                            ? regionData
+                                .flatrate
+                            : [];
 
-                                const flatRate =
-                                    Array.isArray(
-                                        regionData
-                                            ?.flatrate
-                                    )
-                                        ? regionData
-                                            .flatrate
-                                        : [];
+                    const matches =
+                        flatRate.some(
+                            provider =>
+                                filterProviderIds.includes(normalizeTmdbId(
+                                    provider
+                                        ?.provider_id
+                                ))
+                        );
 
-                                const matches =
-                                    flatRate.some(
-                                        provider =>
-                                            filterProviderIds.includes(normalizeTmdbId(
-                                                provider
-                                                    ?.provider_id
-                                            ))
-                                    );
-
-                                return matches
-                                    ? item
-                                    : null;
-                            } catch (error) {
-                                if (
-                                    error?.name ===
-                                    'AbortError'
-                                ) {
-                                    throw error;
-                                }
-
-                                return null;
-                            }
-                        }
-                    )
-                );
-
-            if (!isRequestCurrent()) {
-                return null;
+                    if (matches) {
+                        providerMatches[idx] = item;
+                    }
+                } catch (error) {
+                    if (
+                        error?.name ===
+                        'AbortError'
+                    ) {
+                        throw error;
+                    }
+                }
             }
+        }
 
-            providerFiltered.push(
-                ...providerMatches.filter(
-                    Boolean
-                )
-            );
+        const providerWorkerCount = Math.min(
+            providerConcurrency,
+            filtered.length
+        );
+
+        await Promise.all(
+            Array.from(
+                { length: providerWorkerCount },
+                () => providerWorker()
+            )
+        );
+
+        if (!isRequestCurrent()) {
+            return null;
         }
 
         filtered =
-            providerFiltered;
+            providerMatches.filter(
+                Boolean
+            );
     }
 
     let hasRuntimeExcludedTv = false;
@@ -340,94 +562,85 @@ async function applySearchResultFilters(
             );
         hasRuntimeMovieCandidates = movieCandidates.length > 0;
 
-        const runtimeFiltered = [];
+        const runtimeConcurrency =
+            typeof PLATFORM_RUNTIME_CONCURRENCY === 'number' &&
+            PLATFORM_RUNTIME_CONCURRENCY > 0
+                ? PLATFORM_RUNTIME_CONCURRENCY
+                : 5;
 
-        for (
-            let index = 0;
-            index < movieCandidates.length;
-            index += 10
-        ) {
-            const chunk =
-                movieCandidates.slice(
-                    index,
-                    index + 10
-                );
+        const runtimeMatches = new Array(movieCandidates.length).fill(null);
+        let nextRuntimeIndex = 0;
 
-            const detailedMovies =
-                await Promise.all(
-                    chunk.map(
-                        async item => {
-                            const safeId =
-                                normalizeTmdbId(
-                                    item.id
-                                );
+        async function runtimeWorker() {
+            while (nextRuntimeIndex < movieCandidates.length) {
+                if (!isRequestCurrent()) {
+                    return;
+                }
 
-                            if (!safeId) {
-                                return null;
-                            }
+                const idx = nextRuntimeIndex++;
+                const item = movieCandidates[idx];
 
-                            try {
-                                const response =
-                                    await fetch(
-                                        `${BASE_URL}/movie/${safeId}?language=tr-TR`,
-                                        {
-                                            signal:
-                                                routeContext?.signal
-                                        }
-                                    );
+                const safeId =
+                    normalizeTmdbId(
+                        item?.id
+                    );
 
-                                const detail =
-                                    await response.json();
+                if (!safeId) {
+                    continue;
+                }
 
-                                const runtime =
-                                    Number(
-                                        detail?.runtime
-                                    );
+                try {
+                    const runtime =
+                        await fetchSearchMovieRuntime(
+                            safeId,
+                            routeContext?.signal
+                        );
 
-                                if (
-                                    !Number.isFinite(
-                                        runtime
-                                    ) ||
-                                    runtime <= 0
-                                ) {
-                                    return null;
-                                }
+                    if (!isRequestCurrent()) {
+                        return;
+                    }
 
-                                return {
-                                    ...item,
-                                    runtime
-                                };
-                            } catch (error) {
-                                if (
-                                    error?.name ===
-                                    'AbortError'
-                                ) {
-                                    throw error;
-                                }
-
-                                return null;
-                            }
-                        }
-                    )
-                );
-
-            if (!isRequestCurrent()) {
-                return null;
+                    if (
+                        Number.isFinite(runtime) &&
+                        runtime > 0 &&
+                        matchesRuntime(runtime)
+                    ) {
+                        runtimeMatches[idx] = {
+                            ...item,
+                            runtime
+                        };
+                    }
+                } catch (error) {
+                    if (
+                        error?.name ===
+                        'AbortError'
+                    ) {
+                        throw error;
+                    }
+                }
             }
+        }
 
-            runtimeFiltered.push(
-                ...detailedMovies.filter(
-                    item =>
-                        item &&
-                        matchesRuntime(
-                            item.runtime
-                        )
-                )
-            );
+        const runtimeWorkerCount = Math.min(
+            runtimeConcurrency,
+            movieCandidates.length
+        );
+
+        await Promise.all(
+            Array.from(
+                { length: runtimeWorkerCount },
+                () => runtimeWorker()
+            )
+        );
+
+        if (!isRequestCurrent()) {
+            return null;
         }
 
         filtered =
-            runtimeFiltered;
+            runtimeMatches.filter(
+                Boolean
+            );
     }
 
     if (!isRequestCurrent()) {
@@ -549,6 +762,33 @@ async function searchMovie(reset = true, isFilterChange = false, routeContext = 
         ? ++searchRequestGeneration
         : searchRequestGeneration;
 
+    let searchAbortController = null;
+    if (reset) {
+        abortActiveSearch();
+        searchAbortController = createLinkedSearchAbortController(
+            routeContext?.signal
+        );
+    } else if (
+        activeSearchAbortController &&
+        !activeSearchAbortController.signal.aborted
+    ) {
+        searchAbortController = activeSearchAbortController;
+        if (routeContext?.signal?.aborted) {
+            searchAbortController.abort();
+        }
+    } else {
+        searchAbortController = createLinkedSearchAbortController(
+            routeContext?.signal
+        );
+    }
+
+    const searchRouteContext = {
+        ...routeContext,
+        signal: searchAbortController
+            ? searchAbortController.signal
+            : routeContext?.signal
+    };
+
     if (reset) {
         renderedSearchRoute = null;
         currentSearchQuery = document.getElementById('searchInput').value.trim();
@@ -631,12 +871,12 @@ async function searchMovie(reset = true, isFilterChange = false, routeContext = 
 
         while (scanAttempts < 3) {
             scanAttempts++;
-            const res = await fetch(`${BASE_URL}/search/multi?language=tr-TR&query=${encodeURIComponent(requestQuery)}&page=${pageToFetch}&include_adult=false`, { signal: routeContext?.signal });
+            const res = await fetch(`${BASE_URL}/search/multi?language=tr-TR&query=${encodeURIComponent(requestQuery)}&page=${pageToFetch}&include_adult=false`, { signal: searchRouteContext?.signal });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
 
             if (requestGeneration !== searchRequestGeneration) return;
-            if (routeContext && (routeContext.signal?.aborted || routeContext.generation !== routeGeneration)) return;
+            if (searchRouteContext && (searchRouteContext.signal?.aborted || searchRouteContext.generation !== routeGeneration)) return;
             if (requestQuery !== currentSearchQuery) return;
 
             totalPages = Number(data?.total_pages) || 1;
@@ -660,7 +900,7 @@ async function searchMovie(reset = true, isFilterChange = false, routeContext = 
                 await applySearchResultFilters(
                     pageFiltered,
                     filterState,
-                    routeContext,
+                    searchRouteContext,
                     requestGeneration
                 );
 
@@ -723,7 +963,7 @@ async function searchMovie(reset = true, isFilterChange = false, routeContext = 
                 filtered[i].id,
                 filtered[i].media_type,
                 null,
-                routeContext
+                searchRouteContext
             );
         }
 
@@ -737,7 +977,7 @@ async function searchMovie(reset = true, isFilterChange = false, routeContext = 
             announceA11y(`${filtered.length} arama sonucu listelendi.`);
         }
         } catch (error) {
-            if (error.name === 'AbortError') {
+            if (error?.name === 'AbortError' || searchRouteContext?.signal?.aborted) {
                 return;
             }
 
@@ -749,10 +989,10 @@ async function searchMovie(reset = true, isFilterChange = false, routeContext = 
             }
 
             if (
-                routeContext &&
+                searchRouteContext &&
                 (
-                    routeContext.signal?.aborted ||
-                    routeContext.generation !==
+                    searchRouteContext.signal?.aborted ||
+                    searchRouteContext.generation !==
                         routeGeneration
                 )
             ) {

@@ -15,6 +15,8 @@ const providerObservedElements =
 
 let activeProviderRequestCount = 0;
 let providerQueueDrainScheduled = false;
+let providerAwaitingVisibility = false;
+let providerVisibilityDrainTimer = null;
 let providerQueueSequence = 0;
 let providerVisibilityObserver = null;
 let providerRateLimitUntil = 0;
@@ -23,6 +25,8 @@ let deferredProviderObserver = null;
 let providerPersistenceHydrated = false;
 let providerPersistTimer = null;
 const deferredProviderCallbacks =
+    typeof WeakMap === 'function' ? new WeakMap() : new Map();
+const deferredProviderAbortCleanups =
     typeof WeakMap === 'function' ? new WeakMap() : new Map();
 
 function compactProviderEntriesList(list) {
@@ -146,6 +150,18 @@ function scheduleProviderRateLimitResume() {
     }, delayMs);
 }
 
+function clearDeferredProviderRegistration(el, observer = deferredProviderObserver) {
+    if (observer && typeof observer.unobserve === 'function') {
+        observer.unobserve(el);
+    }
+    deferredProviderCallbacks.delete(el);
+    const cleanupAbort = deferredProviderAbortCleanups.get(el);
+    if (typeof cleanupAbort === 'function') {
+        deferredProviderAbortCleanups.delete(el);
+        cleanupAbort();
+    }
+}
+
 function getDeferredProviderObserver() {
     if (deferredProviderObserver) return deferredProviderObserver;
     if (typeof IntersectionObserver !== 'function') return null;
@@ -154,16 +170,16 @@ function getDeferredProviderObserver() {
             entries.forEach(entry => {
                 const el = entry.target;
                 if (!el.isConnected) {
-                    deferredProviderObserver.unobserve(el);
-                    deferredProviderCallbacks.delete(el);
+                    clearDeferredProviderRegistration(el, deferredProviderObserver);
                     return;
                 }
                 if (entry.isIntersecting) {
-                    const callback = deferredProviderCallbacks.get(el);
-                    deferredProviderObserver.unobserve(el);
-                    deferredProviderCallbacks.delete(el);
-                    if (typeof callback === 'function') {
-                        callback();
+                    const deferred = deferredProviderCallbacks.get(el);
+                    clearDeferredProviderRegistration(el, deferredProviderObserver);
+                    if (typeof deferred === 'function') {
+                        deferred();
+                    } else if (deferred && typeof deferred.callback === 'function') {
+                        deferred.callback();
                     }
                 }
             });
@@ -367,6 +383,8 @@ function getProviderVisibilityObserver() {
     }
     providerVisibilityObserver = new IntersectionObserver(
         entries => {
+            let promotedAny = false;
+            let evaluatedQueuedEntry = false;
             entries.forEach(entry => {
                 const el = entry.target;
                 if (!el.isConnected) {
@@ -374,15 +392,34 @@ function getProviderVisibilityObserver() {
                     providerObservedElements.delete(el);
                     return;
                 }
+                const keys = providerObservedElements.get(el);
+                if (keys && keys.size > 0) {
+                    for (const key of keys) {
+                        if (providerQueuedTasks.has(key)) {
+                            evaluatedQueuedEntry = true;
+                            break;
+                        }
+                    }
+                }
                 if (entry.isIntersecting) {
-                    const keys = providerObservedElements.get(el);
                     providerVisibilityObserver.unobserve(el);
                     providerObservedElements.delete(el);
                     if (keys) {
-                        keys.forEach(key => promoteQueuedProviderTask(key));
+                        keys.forEach(key => {
+                            promoteQueuedProviderTask(key);
+                            promotedAny = true;
+                        });
                     }
                 }
             });
+            if (
+                (providerAwaitingVisibility && evaluatedQueuedEntry) ||
+                (promotedAny &&
+                    providerRequestQueue.length > 0 &&
+                    activeProviderRequestCount < PROVIDER_MAX_CONCURRENT_REQUESTS)
+            ) {
+                scheduleProviderQueueDrain();
+            }
         },
         { rootMargin: `${PROVIDER_VIEWPORT_MARGIN_PX}px` }
     );
@@ -392,8 +429,9 @@ function getProviderVisibilityObserver() {
 function observeProviderContainers(task, containers) {
     const observer = getProviderVisibilityObserver();
     if (!observer || !containers || containers.length === 0) {
-        return;
+        return false;
     }
+    let observedAny = false;
     containers.forEach(el => {
         if (!el || el.isConnected === false) return;
         let keys = providerObservedElements.get(el);
@@ -404,7 +442,9 @@ function observeProviderContainers(task, containers) {
         }
         keys.add(task.cacheKey);
         task.observedElements.add(el);
+        observedAny = true;
     });
+    return observedAny;
 }
 
 function unobserveProviderTaskContainers(task) {
@@ -510,7 +550,33 @@ function wrapProviderPromiseForCaller(promise, signal, task) {
     });
 }
 
-function scheduleProviderQueueDrain() {
+function scheduleProviderQueueDrain(options = null) {
+    const waitForVisibility =
+        options?.waitForVisibility === true &&
+        typeof IntersectionObserver === 'function';
+
+    if (waitForVisibility) {
+        if (providerQueueDrainScheduled || providerAwaitingVisibility) {
+            return;
+        }
+        providerAwaitingVisibility = true;
+        if (typeof setTimeout === 'function') {
+            providerVisibilityDrainTimer = setTimeout(() => {
+                providerVisibilityDrainTimer = null;
+                if (!providerAwaitingVisibility) return;
+                providerAwaitingVisibility = false;
+                scheduleProviderQueueDrain();
+            }, 150);
+        }
+        return;
+    }
+
+    if (providerVisibilityDrainTimer !== null && typeof clearTimeout === 'function') {
+        clearTimeout(providerVisibilityDrainTimer);
+        providerVisibilityDrainTimer = null;
+    }
+    providerAwaitingVisibility = false;
+
     if (providerQueueDrainScheduled) {
         return;
     }
@@ -660,16 +726,19 @@ function drainProviderQueue() {
     }
 }
 
-function enqueueProviderFetch(cacheKey, url, containers, routeContext) {
+function enqueueProviderFetch(cacheKey, url, containers, routeContext, options = null) {
     const signal = routeContext?.signal || null;
     if (signal?.aborted) {
         return Promise.reject(createProviderAbortError());
     }
 
+    const hasIntersectionObserver = typeof IntersectionObserver === 'function';
     const isVisible =
-        containers && containers.length > 0
-            ? Array.from(containers).some(isProviderContainerNearViewport)
-            : false;
+        options?.assumeVisible === true
+            ? true
+            : (!hasIntersectionObserver && containers && containers.length > 0
+                ? Array.from(containers).some(isProviderContainerNearViewport)
+                : false);
 
     const existingInflight = providerInflightRequests.get(cacheKey);
     if (existingInflight) {
@@ -717,9 +786,7 @@ function enqueueProviderFetch(cacheKey, url, containers, routeContext) {
         reject: taskReject
     };
 
-    if (!isVisible) {
-        observeProviderContainers(task, containers);
-    }
+    const observedAny = !isVisible ? observeProviderContainers(task, containers) : false;
 
     const callerPromise = wrapProviderPromiseForCaller(
         task.promise,
@@ -729,7 +796,7 @@ function enqueueProviderFetch(cacheKey, url, containers, routeContext) {
 
     providerQueuedTasks.set(cacheKey, task);
     providerRequestQueue.push(task);
-    scheduleProviderQueueDrain();
+    scheduleProviderQueueDrain({ waitForVisibility: observedAny });
 
     return callerPromise;
 }
@@ -746,6 +813,50 @@ function dedupeProvidersList(providersList) {
         }
     });
     return visibleProviders;
+}
+
+function getProviderDisplayStateSignature() {
+    const rawFilterProvId =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? (document.getElementById('providerFilter')?.value || '0')
+            : '0';
+
+    const filterProvId =
+        rawFilterProvId === '0'
+            ? 0
+            : (typeof normalizeTmdbId === 'function'
+                ? normalizeTmdbId(rawFilterProvId)
+                : (Number(rawFilterProvId) || null));
+
+    if (filterProvId === null) {
+        return null;
+    }
+
+    if (filterProvId > 0) {
+        return `f:${filterProvId}`;
+    }
+
+    const subscribedIds =
+        typeof isMyPlatformsModeActive === 'function' &&
+        isMyPlatformsModeActive() &&
+        typeof getSubscribedProviderIds === 'function'
+            ? getSubscribedProviderIds()
+            : [];
+
+    if (Array.isArray(subscribedIds) && subscribedIds.length > 0) {
+        const normalized = Array.from(
+            new Set(
+                subscribedIds
+                    .map(id => (typeof normalizeTmdbId === 'function' ? normalizeTmdbId(id) : Number(id)))
+                    .filter(id => Number.isFinite(id) && id > 0)
+            )
+        ).sort((a, b) => a - b);
+        if (normalized.length > 0) {
+            return `sub:${normalized.join(',')}`;
+        }
+    }
+
+    return 'all';
 }
 
 function resolveProviderDisplayModel(data) {
@@ -919,7 +1030,8 @@ async function fetchAndInjectProviders(
     const renderStaticMessage =
         (
             containers,
-            text
+            text,
+            hydratedSignature = null
         ) => {
             containers.forEach(
                 container => {
@@ -939,11 +1051,17 @@ async function fetchAndInjectProviders(
                         .replaceChildren(
                             message
                         );
+
+                    if (hydratedSignature && typeof container.setAttribute === 'function') {
+                        container.setAttribute('data-providers-hydrated', hydratedSignature);
+                    } else if (typeof container.removeAttribute === 'function') {
+                        container.removeAttribute('data-providers-hydrated');
+                    }
                 }
             );
         };
 
-    const renderProviderLogos = (containers, providersList, badgeText = null) => {
+    const renderProviderLogos = (containers, providersList, badgeText = null, hydratedSignature = null) => {
         const visibleProviders = [];
         const seenProviders = new Set();
         providersList.forEach(provider => {
@@ -986,6 +1104,11 @@ async function fetchAndInjectProviders(
                 fragment.appendChild(badge);
             }
             container.replaceChildren(fragment);
+            if (hydratedSignature && typeof container.setAttribute === 'function') {
+                container.setAttribute('data-providers-hydrated', hydratedSignature);
+            } else if (typeof container.removeAttribute === 'function') {
+                container.removeAttribute('data-providers-hydrated');
+            }
         });
     };
 
@@ -995,38 +1118,57 @@ async function fetchAndInjectProviders(
         }
 
         let data = getCachedProviderData(cacheKey);
+        let fetchedFromNetwork = false;
 
         if (data === null) {
             const containers = getContainers();
-            if (options?.deferUntilVisible === true) {
+            const shouldDefer = !(
+                options?.eager === true ||
+                options?.deferUntilVisible === false
+            );
+            if (shouldDefer) {
                 if (containers.length === 0) {
                     return;
                 }
-                const nearViewport = Array.from(containers).some(isProviderContainerNearViewport);
-                if (!nearViewport) {
-                    const deferredObserver = getDeferredProviderObserver();
-                    if (deferredObserver) {
-                        containers.forEach(container => {
-                            if (!container || container.isConnected === false) return;
-                            if (deferredProviderCallbacks.has(container)) return;
-                            deferredProviderCallbacks.set(container, () => {
-                                if (routeContext?.signal?.aborted) return;
-                                fetchAndInjectProviders(safeItemId, safeMediaType, itemData, routeContext, {
-                                    deferUntilVisible: false
-                                });
+                const deferredObserver = getDeferredProviderObserver();
+                if (deferredObserver) {
+                    const signal = routeContext?.signal || null;
+                    containers.forEach(container => {
+                        if (!container || container.isConnected === false) return;
+                        if (deferredProviderCallbacks.has(container)) return;
+                        if (signal && typeof signal.addEventListener === 'function') {
+                            const onAbort = () => {
+                                clearDeferredProviderRegistration(container, deferredObserver);
+                            };
+                            signal.addEventListener('abort', onAbort, { once: true });
+                            deferredProviderAbortCleanups.set(container, () => {
+                                if (typeof signal.removeEventListener === 'function') {
+                                    signal.removeEventListener('abort', onAbort);
+                                }
                             });
-                            deferredObserver.observe(container);
+                        }
+                        deferredProviderCallbacks.set(container, () => {
+                            if (signal?.aborted) return;
+                            fetchAndInjectProviders(safeItemId, safeMediaType, itemData, routeContext, {
+                                deferUntilVisible: false,
+                                assumeVisible: true
+                            });
                         });
-                        return;
-                    }
+                        deferredObserver.observe(container);
+                    });
+                    return;
                 }
+                // Fallback when IntersectionObserver is unavailable (e.g., headless JSDOM tests)
+                Array.from(containers).some(isProviderContainerNearViewport);
             }
             const requestUrl = `${BASE_URL}/${safeMediaType}/${safeItemId}/watch/providers`;
+            fetchedFromNetwork = true;
             data = await enqueueProviderFetch(
                 cacheKey,
                 requestUrl,
                 containers,
-                routeContext
+                routeContext,
+                options?.assumeVisible === true ? { assumeVisible: true } : null
             );
         }
 
@@ -1047,17 +1189,30 @@ async function fetchAndInjectProviders(
             return;
         }
 
+        const stateSignature = getProviderDisplayStateSignature();
+        const targetContainers = !fetchedFromNetwork && stateSignature
+            ? Array.from(els).filter(
+                container =>
+                    typeof container.getAttribute !== 'function' ||
+                    container.getAttribute('data-providers-hydrated') !== stateSignature
+            )
+            : els;
+
+        if (targetContainers.length === 0) {
+            return;
+        }
+
         const displayModel = resolveProviderDisplayModel(data);
         if (!displayModel) {
             return;
         }
 
         if (displayModel.type === 'logos') {
-            renderProviderLogos(els, displayModel.providers, displayModel.badgeText);
+            renderProviderLogos(targetContainers, displayModel.providers, displayModel.badgeText, stateSignature);
             return;
         }
 
-        renderStaticMessage(els, displayModel.text);
+        renderStaticMessage(targetContainers, displayModel.text, stateSignature);
     } catch (err) {
         if (
             err.name ===
