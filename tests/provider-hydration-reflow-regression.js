@@ -554,7 +554,10 @@ async function runBrowserTests() {
         });
 
         await page.waitForFunction(
-            () => document.querySelectorAll('#search-results .provider-logo').length === 20,
+            () => {
+                const cards = Array.from(document.querySelectorAll('#search-results .movie-card:not(.skeleton-card)'));
+                return cards.length >= 20 && cards.slice(0, 20).every(card => Boolean(card.querySelector('.provider-logo')));
+            },
             { timeout: 10000 }
         );
         if (process.env.CAPTURE_REFLOW_SCREENSHOTS) {
