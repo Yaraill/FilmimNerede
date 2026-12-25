@@ -1,6 +1,5 @@
-const CACHE_NAME = 'filmimnerede-v142';
+const CACHE_NAME = 'filmimnerede-v143';
 const ASSETS_TO_CACHE = [
-  '/',
   '/index.html',
   '/style.css?v=83',
   '/imax.html',
@@ -28,6 +27,92 @@ const ASSETS_TO_CACHE = [
   '/assets/icons/icon-maskable-512.png'
 ];
 
+function isVersionedStaticAsset(url) {
+  return /\.(?:js|css)$/i.test(url.pathname) && Boolean(url.searchParams.get('v'));
+}
+
+function createOfflineResponse() {
+  return new Response('Çevrimdışı: İçerik önbellekte bulunamadı.', {
+    status: 503,
+    statusText: 'Service Unavailable',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+  });
+}
+
+function waitUntilSafe(event, promise) {
+  if (typeof event.waitUntil === 'function') {
+    event.waitUntil(promise);
+  }
+}
+
+function putInCache(request, response) {
+  if (!response || response.status !== 200 || response.type !== 'basic') {
+    return Promise.resolve();
+  }
+  const clonedResponse = response.clone();
+  return caches.open(CACHE_NAME)
+    .then(cache => cache.put(request, clonedResponse))
+    .catch(() => {});
+}
+
+function handleNavigation(event, requestUrl) {
+  return fetch(event.request)
+    .then(response => {
+      waitUntilSafe(event, putInCache(event.request, response));
+      return response;
+    })
+    .catch(async () => {
+      if (requestUrl.pathname === '/imax' || requestUrl.pathname === '/imax/' || requestUrl.pathname === '/imax.html') {
+        const imaxPage = await caches.match('/imax.html');
+        if (imaxPage) return imaxPage;
+      }
+
+      const cached = await caches.match('/index.html');
+      if (cached) return cached;
+      return createOfflineResponse();
+    });
+}
+
+async function handleCacheFirst(event) {
+  const cached = await caches.match(event.request);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    const response = await fetch(event.request);
+    waitUntilSafe(event, putInCache(event.request, response));
+    return response;
+  } catch (err) {
+    return createOfflineResponse();
+  }
+}
+
+async function handleStaleWhileRevalidate(event) {
+  const cached = await caches.match(event.request);
+  const networkPromise = fetch(event.request)
+    .then(response => {
+      const cachePromise = putInCache(event.request, response);
+      if (cached) {
+        return cachePromise.then(() => response);
+      }
+      waitUntilSafe(event, cachePromise);
+      return response;
+    })
+    .catch(() => null);
+
+  if (cached) {
+    waitUntilSafe(event, networkPromise);
+    return cached;
+  }
+
+  const networkResponse = await networkPromise;
+  if (networkResponse) {
+    return networkResponse;
+  }
+  return createOfflineResponse();
+}
+
 // Install event: cache assets
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -38,7 +123,7 @@ self.addEventListener('install', event => {
   );
 });
 
-// Fetch event: network first, fallback to cache
+// Fetch event: split routing by request type
 self.addEventListener('fetch', event => {
   // Only handle GET requests for our origin
   if (event.request.method !== 'GET' || !event.request.url.startsWith(self.location.origin)) {
@@ -53,35 +138,17 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        if (response && response.status === 200 && response.type === 'basic') {
-          const clonedResponse = response.clone();
-          event.waitUntil(
-            caches.open(CACHE_NAME)
-              .then(cache => cache.put(event.request, clonedResponse))
-              .catch(() => {})
-          );
-        }
-        return response;
-      })
-      .catch(async () => {
-        const isNavigation = event.request.mode === 'navigate';
-        if (isNavigation && (requestUrl.pathname === '/imax' || requestUrl.pathname === '/imax/' || requestUrl.pathname === '/imax.html')) {
-          const imaxPage = await caches.match('/imax.html');
-          if (imaxPage) return imaxPage;
-        }
+  if (event.request.mode === 'navigate') {
+    event.respondWith(handleNavigation(event, requestUrl));
+    return;
+  }
 
-        const cached = await caches.match(isNavigation ? '/index.html' : event.request);
-        if (cached) return cached;
-        return new Response('Çevrimdışı: İçerik önbellekte bulunamadı.', {
-          status: 503,
-          statusText: 'Service Unavailable',
-          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-        });
-      })
-  );
+  if (isVersionedStaticAsset(requestUrl)) {
+    event.respondWith(handleCacheFirst(event));
+    return;
+  }
+
+  event.respondWith(handleStaleWhileRevalidate(event));
 });
 
 // Activate event: clean up old caches
