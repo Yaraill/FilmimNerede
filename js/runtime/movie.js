@@ -2285,7 +2285,7 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
     const wlAriaPressed = isInWatchlist ? 'true' : 'false';
 
     const wlBtnHtml =
-        `<button id="modal-wl-btn" data-media-id="${item.id}" data-media-type="${safeActionMediaType}" onclick="toggleWatchlist(this, ${item.id}, '${safeActionMediaType}')" class="btn-watchlist ${wlClass}" aria-label="${wlAriaLabel}" aria-pressed="${wlAriaPressed}"><i class="fas fa-heart" aria-hidden="true"></i> ${wlText}</button>`;
+        `<button id="modal-wl-btn" data-action="toggle-watchlist" data-media-id="${item.id}" data-media-type="${safeActionMediaType}" class="btn-watchlist ${wlClass}" aria-label="${wlAriaLabel}" aria-pressed="${wlAriaPressed}"><i class="fas fa-heart" aria-hidden="true"></i> ${wlText}</button>`;
 
     let rateBtnHtml = '';
 
@@ -2348,7 +2348,8 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
                 <button
                     type="button"
                     id="rate-btn-${item.id}"
-                    onclick="toggleRateMenu(${item.id})"
+                    data-action="toggle-rate-menu"
+                    data-id="${item.id}"
                     class="btn-watchlist ${rateClass}"
                     aria-expanded="false"
                     aria-controls="rate-menu-${item.id}"
@@ -2368,14 +2369,16 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
                         [1,2,3,4,5,6,7,8,9,10]
                             .map(
                                 n =>
-                                    `<button type="button" data-rating="${n}" onclick="saveRating(${item.id}, ${n}, '${safeActionMediaType}')" aria-label="10 üzerinden ${n} puan ver" aria-pressed="${myRating === n ? 'true' : 'false'}" style="width:28px; height:28px; border-radius:5px; background:var(--primary-fill); color:#ffffff; border:none; cursor:pointer;">${n}</button>`
+                                    `<button type="button" data-action="save-rating" data-id="${item.id}" data-rating="${n}" data-type="${safeActionMediaType}" aria-label="10 üzerinden ${n} puan ver" aria-pressed="${myRating === n ? 'true' : 'false'}" style="width:28px; height:28px; border-radius:5px; background:var(--primary-fill); color:#ffffff; border:none; cursor:pointer;">${n}</button>`
                             )
                             .join('')
                     }
 
                     <button
                         type="button"
-                        onclick="removeRating(${item.id}, '${safeActionMediaType}')"
+                        data-action="remove-rating"
+                        data-id="${item.id}"
+                        data-type="${safeActionMediaType}"
                         style="width:100%; margin-top:5px; padding:5px; border-radius:5px; background:rgba(229,9,20,0.8); color:white; border:none; cursor:pointer;"
                     >
                         Puanı Sil
@@ -2386,10 +2389,10 @@ function renderDetailsModalActions(modal, item, isUpcoming) {
     }
 
     const trailerBtnHtml =
-        `<button onclick="openTrailer(${item.id}, '${safeActionMediaType}')" class="btn-watchlist inactive" style="margin-top: 10px;"><i class="fas fa-play"></i> Fragmanı İzle</button>`;
+        `<button type="button" data-action="open-trailer" data-id="${item.id}" data-type="${safeActionMediaType}" class="btn-watchlist inactive" style="margin-top: 10px;"><i class="fas fa-play"></i> Fragmanı İzle</button>`;
 
     const shareBtnHtml =
-        `<button onclick="shareMovie(${item.id}, '${safeActionMediaType}')" class="btn-watchlist inactive" style="margin-top: 10px; background:rgba(255,255,255,0.05);"><i class="fas fa-share-alt"></i> Paylaş</button>`;
+        `<button type="button" data-action="share-movie" data-id="${item.id}" data-type="${safeActionMediaType}" class="btn-watchlist inactive" style="margin-top: 10px; background:rgba(255,255,255,0.05);"><i class="fas fa-share-alt"></i> Paylaş</button>`;
 
     
     const combinedHtml = wlBtnHtml + rateBtnHtml + trailerBtnHtml + shareBtnHtml;
@@ -2651,8 +2654,8 @@ function togglePiP(event) {
             : 'true'
     );
 
+    // Delege dinleyicide event.currentTarget document olur
     const pipBtn =
-        event?.currentTarget ||
         modal.querySelector(
             '.pip-btn'
         );

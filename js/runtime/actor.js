@@ -347,7 +347,7 @@ async function renderActor(
         
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
         document.getElementById('platform').classList.add('active-tab');
-        const platformLink = document.querySelector('.nav-links a[onclick*="platform"]');
+        const platformLink = document.querySelector('.nav-links a[data-tab="platform"]');
         if (typeof setActiveNavCurrent === 'function') {
             setActiveNavCurrent(platformLink);
         } else {

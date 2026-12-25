@@ -604,7 +604,7 @@ async function runAccessibilityTests() {
 
         await page.waitForFunction(() => {
             const modal = document.getElementById('details-modal');
-            const trailerBtn = modal ? modal.querySelector('.details-left button[onclick*="openTrailer"]') : null;
+            const trailerBtn = modal ? modal.querySelector('.details-left button[data-action="open-trailer"]') : null;
             const title = document.getElementById('details-title');
             return trailerBtn !== null && title && title.textContent.includes('Accessibility Inception');
         });
@@ -638,10 +638,10 @@ async function runAccessibilityTests() {
             'Journey D FAILED: Tab from the last real control did not wrap to .close-btn while a background iframe is mounted'
         );
         if (addedBackgroundIframe) {
-            await page.evaluate(() => document.getElementById('test-background-iframe').remove());
+            await page.evaluate(() => document.getElementById('test-background-iframe')?.remove());
         }
 
-        await page.focus('.details-left button[onclick*="openTrailer"]');
+        await page.focus('.details-left button[data-action="open-trailer"]');
         await page.keyboard.press('Enter');
 
         await page.waitForFunction(() => {
@@ -742,6 +742,31 @@ async function runAccessibilityTests() {
             'Journey D FAILED: exiting PiP mode did not restore aria-modal="true" and inert state'
         );
 
+        // Real mouse clicks on the PiP button must update the button itself and the background modal
+        const readPipState = () => page.evaluate(() => {
+            const btn = document.querySelector('#trailer-modal .pip-btn');
+            return {
+                pip: document.getElementById('trailer-modal').classList.contains('pip-mode'),
+                pressed: btn.getAttribute('aria-pressed'),
+                label: btn.getAttribute('aria-label'),
+                title: btn.title,
+                detailsInert: document.getElementById('details-modal').inert
+            };
+        });
+        await page.click('#trailer-modal .pip-btn');
+        const pipOn = await readPipState();
+        assert(
+            pipOn.pip && pipOn.pressed === 'true' && pipOn.label === 'Normal oynatıcıya dön' && pipOn.title === pipOn.label && pipOn.detailsInert === false,
+            `Journey D FAILED: clicking the PiP button did not enter PiP mode correctly: ${JSON.stringify(pipOn)}`
+        );
+        await page.click('#trailer-modal .pip-btn');
+        const pipOff = await readPipState();
+        assert(
+            !pipOff.pip && pipOff.pressed === 'false' && pipOff.label === 'Yüzen Oynatıcı (PiP)' && pipOff.detailsInert === true,
+            `Journey D FAILED: clicking the PiP button again did not leave PiP mode correctly: ${JSON.stringify(pipOff)}`
+        );
+        await page.focus('#trailer-modal .pip-btn');
+
         // Enter PiP mode again and close directly from PiP mode to verify aria-modal resets to "true"
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => {
@@ -766,7 +791,7 @@ async function runAccessibilityTests() {
         });
 
         const nativeCloseFocusState = await page.evaluate(() => {
-            const trailerBtn = document.querySelector('.details-left button[onclick*="openTrailer"]');
+            const trailerBtn = document.querySelector('.details-left button[data-action="open-trailer"]');
             const detailsClose = document.querySelector('#details-modal .close-btn');
             return {
                 onTrailerTrigger: document.activeElement === trailerBtn,
@@ -789,7 +814,7 @@ async function runAccessibilityTests() {
             return tm && !tm.classList.contains('active') && dm && dm.classList.contains('active') && !dm.classList.contains('modal-underlay');
         });
         assert(await page.evaluate(() => {
-            const btn = document.querySelector('.details-left button[onclick*="openTrailer"]');
+            const btn = document.querySelector('.details-left button[data-action="open-trailer"]');
             return document.activeElement === btn;
         }), 'Journey D FAILED: Escape did not return focus to trailer button inside details');
 
@@ -1856,7 +1881,7 @@ async function runAccessibilityTests() {
         console.log('\n--- Running Blocker 3: Router Transient Modal Cleanup ---');
 
         // A. Production search -> Movie A -> real recommendation Movie B -> real Trailer -> browser Back -> Movie A.
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
         await page.click('#searchInput', { clickCount: 3 });
         await page.keyboard.press('Backspace');
@@ -1873,7 +1898,7 @@ async function runAccessibilityTests() {
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.getElementById('details-title')?.textContent.includes('Keyboard Matrix'));
 
-        await page.focus('.details-left button[onclick*="openTrailer"]');
+        await page.focus('.details-left button[data-action="open-trailer"]');
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.getElementById('trailer-modal')?.classList.contains('active'));
 
@@ -1911,9 +1936,9 @@ async function runAccessibilityTests() {
         await page.waitForFunction(() => !document.getElementById('details-modal')?.classList.contains('active'));
 
         // B. Random modal -> real browser history change -> overlay/stack/background cleanup.
-        await page.click('.nav-links a[onclick*="games"]');
+        await page.click('.nav-links a[data-tab="games"]');
         await page.waitForFunction(() => window.location.pathname === '/oyunlar');
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => window.location.pathname === '/nerede-izlerim');
 
         await page.focus('#surprise-btn');
@@ -1944,7 +1969,7 @@ async function runAccessibilityTests() {
         // BLOCKER 4: WATCHLIST HEART ARIA STATE
         // ==========================================
         console.log('\n--- Running Blocker 4: Watchlist Heart ARIA State ---');
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
         await page.evaluate(() => localStorage.removeItem('watchlist'));
         await page.click('#searchInput', { clickCount: 3 });
@@ -1965,7 +1990,7 @@ async function runAccessibilityTests() {
         await page.focus('#search-results .btn-heart');
         await page.keyboard.press('Enter');
         const watchlistAdded = await page.evaluate(() => {
-            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"], button[onclick*="toggleWatchlist(this, 101"]'));
+            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"]'));
             const stored = JSON.parse(localStorage.getItem('watchlist') || '[]');
             return {
                 saved: stored.some(item => item.id === 101),
@@ -1989,7 +2014,7 @@ async function runAccessibilityTests() {
         await page.focus('#search-results .btn-heart');
         await page.keyboard.press('Enter');
         const watchlistRemoved = await page.evaluate(() => {
-            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"], button[onclick*="toggleWatchlist(this, 101"]'));
+            const buttons = Array.from(document.querySelectorAll('button[data-media-id="101"]'));
             const stored = JSON.parse(localStorage.getItem('watchlist') || '[]');
             return {
                 saved: stored.some(item => item.id === 101),
@@ -2780,7 +2805,7 @@ async function runAccessibilityTests() {
         await page.evaluate(() => navigate('home'));
         await page.waitForFunction(() => {
             const active = document.querySelector('.nav-links a[aria-current="page"]');
-            return active && active.getAttribute('onclick')?.includes('now-playing');
+            return active && active.dataset.tab === 'now-playing';
         });
         const navCurrentHome = await page.evaluate(() => {
             const links = Array.from(document.querySelectorAll('.nav-links a'));
@@ -2794,10 +2819,10 @@ async function runAccessibilityTests() {
         assert(navCurrentHome.every(l => l.active === (l.ariaCurrent === 'page')), `Journey P FAILED: .active and aria-current drifted on home: ${JSON.stringify(navCurrentHome)}`);
 
         // Switch tab via click
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => {
             const active = document.querySelector('.nav-links a[aria-current="page"]');
-            return active && active.getAttribute('onclick')?.includes('platform');
+            return active && active.dataset.tab === 'platform';
         });
         const navCurrentPlatform = await page.evaluate(() => {
             const links = Array.from(document.querySelectorAll('.nav-links a'));
@@ -2810,7 +2835,7 @@ async function runAccessibilityTests() {
         await page.evaluate(() => navigate('search?q=Inception'));
         await page.waitForFunction(() => {
             const active = document.querySelector('.nav-links a[aria-current="page"]');
-            return active && active.getAttribute('onclick')?.includes('platform');
+            return active && active.dataset.tab === 'platform';
         });
         const navCurrentSearch = await page.evaluate(() => {
             const links = Array.from(document.querySelectorAll('.nav-links a'));
@@ -2860,20 +2885,20 @@ async function runAccessibilityTests() {
 
         // Media type segment & genre pill aria-pressed lockstep
         await page.evaluate(() => {
-            const movieBtn = document.querySelector('.segment-btn[onclick*="\'movie\'"]');
+            const movieBtn = document.querySelector('.segment-btn[data-media-type="movie"]');
             if (movieBtn) setMediaType('movie', movieBtn);
-            const actionBtn = document.querySelector('.genre-pill-btn[onclick*="28|12|10759"]');
+            const actionBtn = document.querySelector('.genre-pill-btn[data-genre="28|12|10759"]');
             if (actionBtn) setGenre('28|12|10759', actionBtn);
         });
         const filterPressedSync = await page.evaluate(() => {
-            const segs = Array.from(document.querySelectorAll('.segment-btn[onclick^="setMediaType"]'));
-            const pills = Array.from(document.querySelectorAll('.genre-pill-btn[onclick^="setGenre"]'));
+            const segs = Array.from(document.querySelectorAll('.segment-btn[data-media-type]'));
+            const pills = Array.from(document.querySelectorAll('.genre-pill-btn[data-genre]'));
             return {
                 segsLockstep: segs.every(b => b.classList.contains('active') === (b.getAttribute('aria-pressed') === 'true')),
                 pillsLockstep: pills.every(b => b.classList.contains('active') === (b.getAttribute('aria-pressed') === 'true')),
-                moviePressed: document.querySelector('.segment-btn[onclick*="\'movie\'"]')?.getAttribute('aria-pressed'),
-                actionPressed: document.querySelector('.genre-pill-btn[onclick*="28|12|10759"]')?.getAttribute('aria-pressed'),
-                hepsiPressed: document.querySelector('.genre-pill-btn[onclick*="\'\'"]')?.getAttribute('aria-pressed')
+                moviePressed: document.querySelector('.segment-btn[data-media-type="movie"]')?.getAttribute('aria-pressed'),
+                actionPressed: document.querySelector('.genre-pill-btn[data-genre="28|12|10759"]')?.getAttribute('aria-pressed'),
+                hepsiPressed: document.querySelector('.genre-pill-btn[data-genre=""]')?.getAttribute('aria-pressed')
             };
         });
         assert(
@@ -2989,7 +3014,7 @@ async function runAccessibilityTests() {
         );
 
         await page.click('[aria-controls="rate-menu-101"]');
-        await page.click('#rate-menu-101 button[onclick*="removeRating"]');
+        await page.click('#rate-menu-101 button[data-action="remove-rating"]');
         await page.waitForFunction(() => document.getElementById('a11y-live-region')?.textContent?.includes('silindi'));
         const rateAfterRemove = await page.evaluate(() => ({
             expanded: document.querySelector('[aria-controls="rate-menu-101"]')?.getAttribute('aria-expanded'),
@@ -3045,9 +3070,9 @@ async function runAccessibilityTests() {
         console.log('\n--- Running Blocker 6: Route Focus Handoff, ModalManager.closeAll(), Dynamic Focus & Scroll Padding ---');
 
         // 6A. ModalManager.closeAll() cleans up #profile-sync-modal and #external-import-modal on history.back()
-        await page.click('.nav-links a[onclick*="games"]');
+        await page.click('.nav-links a[data-tab="games"]');
         await page.waitForFunction(() => window.location.pathname === '/oyunlar');
-        await page.click('.nav-links a[onclick*="profile"]');
+        await page.click('.nav-links a[data-tab="profile"]');
         await page.waitForFunction(() => window.location.pathname === '/profilim');
 
         await page.evaluate(() => openProfileSyncModal());
@@ -3070,7 +3095,7 @@ async function runAccessibilityTests() {
             `Blocker 6A FAILED: background elements remained inert after #profile-sync-modal back navigation: ${JSON.stringify(syncBackState)}`);
         assert(syncBackState.stackLen === 0, `Blocker 6A FAILED: ModalManager.stack not empty (${syncBackState.stackLen})`);
 
-        await page.click('.nav-links a[onclick*="profile"]');
+        await page.click('.nav-links a[data-tab="profile"]');
         await page.waitForFunction(() => window.location.pathname === '/profilim');
         await page.evaluate(() => openExternalImportModalForProgress());
         await page.waitForFunction(() => document.getElementById('external-import-modal')?.classList.contains('active'));
@@ -3090,19 +3115,19 @@ async function runAccessibilityTests() {
 
         // 6B. SPA route transitions via navbar move focus to #main-content; filter-only updates do not steal focus
         for (const tabSelector of [
-            '.nav-links a[onclick*="now-playing"]',
-            '.nav-links a[onclick*="vizyon"]',
-            '.nav-links a[onclick*="platform"]',
-            '.nav-links a[onclick*="profile"]',
-            '.nav-links a[onclick*="games"]',
-            '.nav-links a[onclick*="imax"]'
+            '.nav-links a[data-tab="now-playing"]',
+            '.nav-links a[data-tab="vizyon"]',
+            '.nav-links a[data-tab="platform"]',
+            '.nav-links a[data-tab="profile"]',
+            '.nav-links a[data-tab="games"]',
+            '.nav-links a[data-tab="imax"]'
         ]) {
             await page.click(tabSelector);
             const activeId = await page.evaluate(() => document.activeElement?.id || '');
             assert(activeId === 'main-content', `Blocker 6B FAILED: navigating via "${tabSelector}" left focus on "${activeId}", expected "main-content"`);
         }
 
-        await page.click('.nav-links a[onclick*="platform"]');
+        await page.click('.nav-links a[data-tab="platform"]');
         await page.waitForFunction(() => document.getElementById('platform')?.classList.contains('active-tab'));
         await page.focus('#searchInput');
         await page.evaluate(() => {
@@ -3133,7 +3158,7 @@ async function runAccessibilityTests() {
             ];
             localStorage.setItem('watchlist', JSON.stringify(items));
         });
-        await page.click('.nav-links a[onclick*="profile"]');
+        await page.click('.nav-links a[data-tab="profile"]');
         await page.waitForFunction(() => document.querySelectorAll('#watchlist-grid .movie-card').length === 2);
 
         await page.focus('#watchlist-grid .movie-card:first-child .btn-heart');
@@ -3159,7 +3184,7 @@ async function runAccessibilityTests() {
             `Blocker 6D FAILED: removing last watchlist item left focus on "${afterLastRemovalFocus}", expected "profile-watchlist"`);
 
         // 6E. Poster Game preserves focus across round start, wrong guesses, and round end
-        await page.click('.nav-links a[onclick*="games"]');
+        await page.click('.nav-links a[data-tab="games"]');
         await page.waitForFunction(() => document.getElementById('games')?.classList.contains('active-tab'));
         await page.focus('#game-start-btn');
         await page.keyboard.press('Enter');
@@ -3345,7 +3370,7 @@ async function runAccessibilityTests() {
         assert(genreSearchTriggered.genreFilterValue === '28', `Journey P FAILED: Space on .genre-badge did not set genreFilter to "28" (got "${genreSearchTriggered.genreFilterValue}")`);
 
         // P3: Poster Game native button disabled while blurred, enabled on reveal, activates details on Enter
-        await page.click('.nav-links a[onclick*="games"]');
+        await page.click('.nav-links a[data-tab="games"]');
         await page.waitForFunction(() => document.getElementById('games')?.classList.contains('active-tab'));
         // An earlier journey may already have finished a round; the next one then starts from #game-next-btn
         const newRoundSelector = await page.evaluate(() =>
@@ -3401,7 +3426,7 @@ async function runAccessibilityTests() {
         });
 
         // P4: Scrollable regions (.imax-table-wrapper and #actor-bio) & decorative IMAX map + copy
-        await page.click('.nav-links a[onclick*="imax"]');
+        await page.click('.nav-links a[data-tab="imax"]');
         await page.waitForFunction(() => document.getElementById('imax')?.classList.contains('active-tab'));
         await page.waitForFunction(() => document.querySelector('#imax-map-container svg') !== null);
 

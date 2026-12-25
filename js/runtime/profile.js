@@ -490,7 +490,7 @@ function toggleWatchlist(btnElem, movieId, mediaType = null) {
     }
 
     const allBtns = document.querySelectorAll(
-        `button[data-media-id="${safeId}"][data-media-type="${resolvedType}"], button[data-media-id="${safeId}"]:not([data-media-type]), button[onclick*="toggleWatchlist(this, ${safeId})"], button[onclick*="toggleWatchlist(this, ${safeId},"]`
+        `button[data-media-id="${safeId}"][data-media-type="${resolvedType}"], button[data-media-id="${safeId}"]:not([data-media-type])`
     );
     allBtns.forEach(btn => {
         const btnType = normalizeMediaType(btn.dataset?.mediaType);
@@ -4062,8 +4062,8 @@ function renderSharedListEmpty(grid, message) {
         <div class="shared-list-empty glass">
             <p></p>
             <div class="shared-list-empty-actions">
-                <button type="button" class="action-btn shared-list-btn" onclick="if (typeof navigate === 'function') navigate('platform')">Keşfet'e Dön</button>
-                <button type="button" class="action-btn shared-list-btn primary" onclick="openShareListBuilder()">Yeni Seçki Oluştur</button>
+                <button type="button" class="action-btn shared-list-btn" data-action="navigate-platform">Keşfet'e Dön</button>
+                <button type="button" class="action-btn shared-list-btn primary" data-action="open-share-list-builder">Yeni Seçki Oluştur</button>
             </div>
         </div>
     `;

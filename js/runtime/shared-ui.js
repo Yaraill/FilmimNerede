@@ -767,7 +767,8 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
             <button
                 type="button"
                 class="action-btn btn-buy-ticket-card"
-                onclick="buyTicket(${itemId})"
+                data-action="buy-ticket"
+                data-id="${itemId}"
                 aria-label="${escapeHtml(title)} bilet al"
             >
                 <i class="fas fa-ticket-alt" aria-hidden="true"></i>
@@ -792,7 +793,7 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         : null;
     const calendarHtml = calendarUrl ? `
         <a class="action-btn btn-calendar-card" href="${escapeAttr(calendarUrl)}"
-            target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();"
+            target="_blank" rel="noopener noreferrer" data-stop-propagation="true"
             aria-label="${escapeAttr(title)} için Google Takvime ekle">
             <i class="fas fa-calendar-plus" aria-hidden="true"></i> Takvime Ekle
         </a>
@@ -826,7 +827,8 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
             <button
                 type="button"
                 class="btn-heart ${isSaved}"
-                data-media-id="${itemId}" data-media-type="${normalizedMediaType}" onclick="toggleWatchlist(this, ${itemId}, '${normalizedMediaType}')"
+                data-action="toggle-watchlist"
+                data-media-id="${itemId}" data-media-type="${normalizedMediaType}"
                 title="Listeme Ekle/Çıkar"
                 aria-label="${isSaved ? 'Listeden çıkar' : 'Listeme ekle'}"
                 aria-pressed="${isSaved ? 'true' : 'false'}"
@@ -844,9 +846,10 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
                     ${getMoviePosterLoadAttrs(tabContext, arguments[3])}
                     decoding="async"
                     style="cursor:pointer"
-                    onclick="openDetails(${escapeAttr(itemId)}, '${escapeAttr(normalizedMediaType)}')"
-                    onmouseenter="startHoverSlideshow(this, ${escapeAttr(itemId)}, '${escapeAttr(normalizedMediaType)}'); if (typeof scheduleMediaDetailPrefetch === 'function') scheduleMediaDetailPrefetch(${escapeAttr(itemId)}, '${escapeAttr(normalizedMediaType)}');"
-                    onmouseleave="stopHoverSlideshow(this); if (typeof cancelMediaDetailPrefetch === 'function') cancelMediaDetailPrefetch();"
+                    data-action="open-details"
+                    data-hover-prefetch="true"
+                    data-id="${escapeAttr(itemId)}"
+                    data-type="${escapeAttr(normalizedMediaType)}"
                 >
                 ${userRatingBadgeHtml}
                 ${tvProgressSlot}
@@ -861,9 +864,10 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
                     <a
                         href="/${normalizedMediaType === 'tv' ? 'dizi' : 'film'}/${itemId}"
                         class="movie-title-btn"
-                        onfocus="if (typeof scheduleMediaDetailPrefetch === 'function') scheduleMediaDetailPrefetch(${escapeAttr(itemId)}, '${escapeAttr(normalizedMediaType)}')"
-                        onblur="if (typeof cancelMediaDetailPrefetch === 'function') cancelMediaDetailPrefetch()"
-                        onclick="return handleMovieLinkClick(event, ${itemId}, '${normalizedMediaType}')"
+                        data-action="movie-link"
+                        data-focus-prefetch="true"
+                        data-id="${escapeAttr(itemId)}"
+                        data-type="${escapeAttr(normalizedMediaType)}"
                         aria-label="${escapeHtml(titleWithYear)} detayları"
                     >
                         ${escapeHtml(titleWithYear)}
@@ -881,7 +885,9 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
                         <button
                             type="button"
                             class="action-btn btn-trailer"
-                            onclick="openTrailer(${itemId}, '${normalizedMediaType}')"
+                            data-action="open-trailer"
+                            data-id="${itemId}"
+                            data-type="${normalizedMediaType}"
                             aria-label="${escapeAttr(buildContextualAriaLabel('Fragman', title))}"
                         >
                             <i class="fas fa-play" aria-hidden="true"></i>

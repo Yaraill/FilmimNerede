@@ -203,12 +203,10 @@ async function runTest() {
             if (detailsOpen) {
                 // Click trailer button if visible
                 const hasTrailerBtn = await page.evaluate(() => {
-                    const btns = document.querySelectorAll('#details-modal .btn-watchlist');
-                    for (const b of btns) {
-                        if (b.getAttribute('onclick') && b.getAttribute('onclick').includes('openTrailer')) {
-                            b.click();
-                            return true;
-                        }
+                    const b = document.querySelector('#details-modal button[data-action="open-trailer"]');
+                    if (b) {
+                        b.click();
+                        return true;
                     }
                     return false;
                 });
@@ -289,9 +287,9 @@ async function runTest() {
         const clickResult = await page.evaluate(() => {
             const btn = document.querySelector('.movie-title-btn');
             if (!btn) return { found: false };
-            const onclick = btn.getAttribute('onclick');
+            const action = btn.dataset.action;
             btn.click();
-            return { found: true, onclick, hash: window.location.hash, mainInert: document.getElementById('main-content').inert };
+            return { found: true, action, hash: window.location.hash, mainInert: document.getElementById('main-content').inert };
         });
         console.log('Click result:', JSON.stringify(clickResult));
         await new Promise(r => setTimeout(r, 1000));
@@ -308,12 +306,10 @@ async function runTest() {
 
         // Click trailer button
         const trailerBtnFound = await page.evaluate(() => {
-            const btns = document.querySelectorAll('#details-modal .btn-watchlist');
-            for (const b of btns) {
-                if (b.getAttribute('onclick') && b.getAttribute('onclick').includes('openTrailer')) {
-                    b.click();
-                    return true;
-                }
+            const b = document.querySelector('#details-modal button[data-action="open-trailer"]');
+            if (b) {
+                b.click();
+                return true;
             }
             return false;
         });
@@ -379,7 +375,7 @@ async function runTest() {
         console.log('Running autocomplete bounds test...');
         // actor1-input is in the advanced search section â€” navigate to search and ensure it's visible
         await page.evaluate(() => {
-            const advBtn = document.getElementById('advanced-search-btn') || document.querySelector('[onclick*="advanced"]');
+            const advBtn = document.getElementById('advanced-toggle-btn') || document.querySelector('[data-action="toggle-advanced-search"]');
             if (advBtn) advBtn.click();
         });
         await new Promise(r => setTimeout(r, 300));
@@ -604,16 +600,16 @@ async function runTest() {
         // --- 6.E REAL PLATFORM RESET (A2) ---
         // Click "Nerede İzlerim?" (Navbar)
         try {
-            await page.click('.nav-links a[onclick*="platform"]');
+            await page.click('.nav-links a[data-tab="platform"]');
         } catch (e) {
             await page.evaluate(() => {
-                const nav = document.querySelector('.nav-links a[onclick*="platform"]');
+                const nav = document.querySelector('.nav-links a[data-tab="platform"]');
                 if (nav) nav.click();
             });
         }
         await page.evaluate(() => {
             if ((window.location.pathname + window.location.search) !== '/nerede-izlerim') {
-                const nav = document.querySelector('.nav-links a[onclick*="platform"]');
+                const nav = document.querySelector('.nav-links a[data-tab="platform"]');
                 if (nav) nav.click();
             }
         });

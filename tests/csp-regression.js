@@ -6,6 +6,10 @@ const puppeteer = require('puppeteer');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const CSP_HEADER = 'Content-Security-Policy';
+const HSTS_HEADER = 'Strict-Transport-Security';
+const EXPECTED_HSTS = 'max-age=31536000; includeSubDomains';
+const ALLOWED_COLOR_THIEF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.0/color-thief.umd.js';
+const UNLISTED_CDN_SCRIPT_URL = 'https://cdnjs.cloudflare.com/ajax/libs/unlisted-test-lib/1.0.0/stub.js';
 const NEGATIVE_URL = 'https://evil.example/test';
 const VIDEO_ORIGIN = 'https://www.youtube-nocookie.com';
 const TRAILER_KEY = 'dQw4w9WgXcQ';
@@ -96,12 +100,19 @@ function readNetlifyHeaders() {
         assert.ok(!directives.has(name), `Duplicate CSP directive ${name}`);
         directives.set(name, sources);
     }
+    assert.deepEqual(new Set(directives.get('script-src')), new Set(["'self'", ALLOWED_COLOR_THIEF_URL]),
+        'script-src must omit unsafe-inline and bare cdnjs origin, allowing only self and color-thief');
+    assert.ok(!directives.get('script-src').includes("'unsafe-inline'"), 'script-src must not include unsafe-inline');
+    assert.ok(!directives.get('script-src').includes('https://cdnjs.cloudflare.com'), 'script-src must not allow bare cdnjs origin');
     assert.deepEqual(new Set(directives.get('connect-src')), new Set(["'self'", 'https://image.tmdb.org', VIDEO_ORIGIN]),
         'connect-src must allow only the site origin, TMDB images and YouTube no-cookie');
     assert.deepEqual(directives.get('form-action'), ["'self'"]);
+    const hsts = readValue(values, HSTS_HEADER);
+    assert.equal(hsts, EXPECTED_HSTS, 'Strict-Transport-Security must be configured');
 
     return {
         [CSP_HEADER]: policy,
+        [HSTS_HEADER]: hsts,
         'X-Content-Type-Options': readValue(values, 'X-Content-Type-Options'),
         'Referrer-Policy': readValue(values, 'Referrer-Policy'),
         'X-Frame-Options': readValue(values, 'X-Frame-Options'),
@@ -287,7 +298,7 @@ async function runAppFlows(page, origin, headers) {
     });
     await page.waitForSelector('#details-modal #rating-span .imdb-badge', { visible: true });
     await page.waitForSelector('#details-modal #collection-container', { visible: true });
-    await page.locator('#details-modal button[onclick^="openTrailer("]').click();
+    await page.locator('#details-modal button[data-action="open-trailer"]').click();
     const iframe = await page.waitForSelector('#trailer-modal.active iframe', { visible: true });
     const player = await iframe.contentFrame();
     await player.waitForSelector('#mock-player');
@@ -330,9 +341,49 @@ async function negativeEnforcementCheck(browser, origin, headers) {
         assert.ok(cspConsoleErrors.length > 0 && cspConsoleErrors.every(message => message.includes('evil.example')),
             `Unexpected CSP console output: ${JSON.stringify(cspConsoleErrors)}`);
         assert.deepEqual(externalRequests, [], 'CSP must block the probe before request interception');
+
+        // 1. Inline script must be blocked by CSP
+        await page.evaluate(() => {
+            window.__cspViolations = [];
+            const s = document.createElement('script');
+            s.textContent = "document.documentElement.dataset.cspInlineCheck = 'executed';";
+            document.head.appendChild(s);
+        });
+        await page.waitForFunction(() => window.__cspViolations.length > 0);
+        const inlineCheck = await page.evaluate(() => ({
+            inlineExecuted: document.documentElement.dataset.cspInlineCheck === 'executed',
+            violations: window.__cspViolations
+        }));
+        assert.equal(inlineCheck.inlineExecuted, false, 'Injected inline script must be blocked by CSP');
+        assert.ok(
+            inlineCheck.violations.some(v => (v.effectiveDirective === 'script-src' || v.effectiveDirective === 'script-src-elem') && v.disposition === 'enforce'),
+            `Expected enforced script-src violation for inline script, got ${JSON.stringify(inlineCheck.violations)}`
+        );
+
+        // 2. Unlisted cdnjs script path must be blocked by CSP
+        const cdnOutcome = await page.evaluate((url) => new Promise((resolve) => {
+            window.__cspViolations = [];
+            const s = document.createElement('script');
+            s.src = url;
+            s.onload = () => resolve('loaded');
+            s.onerror = () => resolve('blocked');
+            document.head.appendChild(s);
+        }), UNLISTED_CDN_SCRIPT_URL);
+        assert.equal(cdnOutcome, 'blocked', 'Unlisted cdnjs script path must be blocked by CSP');
+        await page.waitForFunction(() => window.__cspViolations.length > 0);
+        const cdnViolations = await page.evaluate(() => window.__cspViolations);
+        assert.ok(
+            cdnViolations.some(v =>
+                (v.effectiveDirective === 'script-src' || v.effectiveDirective === 'script-src-elem') &&
+                v.disposition === 'enforce' &&
+                v.blockedURI === UNLISTED_CDN_SCRIPT_URL
+            ),
+            `Expected enforced script-src violation for ${UNLISTED_CDN_SCRIPT_URL}, got ${JSON.stringify(cdnViolations)}`
+        );
+        assert.deepEqual(externalRequests, [], 'CSP must block unlisted cdnjs script before network interception');
         assert.deepEqual(pageErrors, []);
         assert.deepEqual(interceptionErrors, []);
-        console.log('PASS negative enforcement check: CSP blocked evil.example (connect-src).');
+        console.log('PASS negative enforcement check: CSP blocked evil.example (connect-src), inline script, and unlisted cdnjs script (script-src).');
     } finally {
         await page.close();
     }

@@ -331,14 +331,9 @@ function getPlatformSelectValues(selectId) {
 
 function getPlatformGenreValues() {
     return Array.from(
-        document.querySelectorAll('.genre-pill-btn[onclick^="setGenre"]')
+        document.querySelectorAll('.genre-pill-btn[data-genre]')
     )
-        .map(button => {
-            const match = button
-                .getAttribute('onclick')
-                ?.match(/^setGenre\('([^']*)'/);
-            return match ? match[1] : null;
-        })
+        .map(button => button.dataset.genre ?? null)
         .filter(value => value !== null && value !== '');
 }
 
@@ -424,9 +419,9 @@ function getActivePlatformFilterEntries() {
 
     if (genres.length > 0) {
         const genrePills = Array.from(
-            document.querySelectorAll('.genre-pill-btn[onclick^="setGenre"]'),
+            document.querySelectorAll('.genre-pill-btn[data-genre]'),
             button => ({
-                value: button.getAttribute('onclick').match(/^setGenre\('([^']*)'/)?.[1],
+                value: button.dataset.genre,
                 label: button.textContent.trim()
             })
         );
@@ -701,12 +696,9 @@ function syncPlatformSelect(selectId, value) {
 function syncPlatformMediaType(media) {
     syncPlatformSelect('mediaTypeFilter', media);
     document
-        .querySelectorAll('.segment-btn[onclick^="setMediaType"]')
+        .querySelectorAll('.segment-btn[data-media-type]')
         .forEach(button => {
-            const match = button
-                .getAttribute('onclick')
-                ?.match(/^setMediaType\('([^']*)'/);
-            const isPressed = Boolean(match && match[1] === media);
+            const isPressed = button.dataset.mediaType === media;
             if (typeof syncPressedState === 'function') {
                 syncPressedState(button, isPressed);
             } else {
@@ -724,12 +716,9 @@ function syncPlatformGenres(genres) {
         genreFilter.value = selectedGenres.join(',');
     }
 
-    document.querySelectorAll('.genre-pill-btn[onclick^="setGenre"]').forEach(button => {
-        const match = button
-            .getAttribute('onclick')
-            ?.match(/^setGenre\('([^']*)'/);
-        if (!match) return;
-        const value = match[1];
+    document.querySelectorAll('.genre-pill-btn[data-genre]').forEach(button => {
+        const value = button.dataset.genre;
+        if (value === undefined) return;
         const matchesSelectedGenre =
             selectedGenreSet.has(value) ||
             value
@@ -768,23 +757,15 @@ function syncPlatformGenres(genres) {
 
         genrePillContainer
             .querySelectorAll(
-                '.genre-pill-btn[onclick^="setGenre"]'
+                '.genre-pill-btn[data-genre]'
             )
             .forEach(button => {
-                const match =
-                    button
-                        .getAttribute(
-                            'onclick'
-                        )
-                        ?.match(
-                            /^setGenre\('([^']*)'/
-                        );
-
-                if (!match) {
+                const genreValue = button.dataset.genre;
+                if (genreValue === undefined) {
                     return;
                 }
 
-                String(match[1])
+                String(genreValue)
                     .split('|')
                     .filter(Boolean)
                     .forEach(value =>
@@ -898,7 +879,7 @@ function resetPlatformView(routeContext = null) {
         // Preserve existing search results on history back/forward
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
         document.getElementById('platform').classList.add('active-tab');
-        const platformLink = document.querySelector('.nav-links a[onclick*="platform"]');
+        const platformLink = document.querySelector('.nav-links a[data-tab="platform"]');
         if (typeof setActiveNavCurrent === 'function') {
             setActiveNavCurrent(platformLink);
         } else {
@@ -941,7 +922,7 @@ function resetPlatformView(routeContext = null) {
 
         const platformLink =
             document.querySelector(
-                '.nav-links a[onclick*="platform"]'
+                '.nav-links a[data-tab="platform"]'
             );
 
         if (typeof setActiveNavCurrent === 'function') {
@@ -979,7 +960,7 @@ function resetPlatformView(routeContext = null) {
     
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
     document.getElementById('platform').classList.add('active-tab');
-    const platformLink = document.querySelector('.nav-links a[onclick*="platform"]');
+    const platformLink = document.querySelector('.nav-links a[data-tab="platform"]');
     if (typeof setActiveNavCurrent === 'function') {
         setActiveNavCurrent(platformLink);
     } else {
@@ -1495,7 +1476,7 @@ function setMediaType(val, btn) {
 let selectedGenres = [];
 
 function setGenre(val, btn) {
-    const hepsiBtn = btn.parentElement.querySelector('.genre-pill-btn[onclick*="\'\'"]');
+    const hepsiBtn = btn.parentElement.querySelector('.genre-pill-btn[data-genre=""]');
     const setBtnPressed = (target, pressed) => {
         if (!target) return;
         if (typeof syncPressedState === 'function') {
@@ -1558,8 +1539,8 @@ function resetPlatformFilterControls() {
     const mtf = document.getElementById('mediaTypeFilter');
     if (mtf) mtf.value = 'all';
     
-    const allMediaBtn = document.querySelector('.segment-btn[onclick="setMediaType(\'all\', this)"]');
-    document.querySelectorAll('.segment-btn[onclick^="setMediaType"]').forEach(btn => {
+    const allMediaBtn = document.querySelector('.segment-btn[data-media-type="all"]');
+    document.querySelectorAll('.segment-btn[data-media-type]').forEach(btn => {
         const isPressed = btn === allMediaBtn;
         if (typeof syncPressedState === 'function') {
             syncPressedState(btn, isPressed);
@@ -1605,7 +1586,7 @@ function resetPlatformFilterControls() {
         );
 
     selectedGenres = [];
-    const hepsiBtn = document.querySelector('.genre-pill-btn[onclick*="\'\'"]');
+    const hepsiBtn = document.querySelector('.genre-pill-btn[data-genre=""]');
     document.querySelectorAll('.genre-pill-btn').forEach(b => {
         const isPressed = b === hepsiBtn;
         if (typeof syncPressedState === 'function') {
