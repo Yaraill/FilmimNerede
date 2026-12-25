@@ -581,6 +581,13 @@ function handleRoute({ searchFilterChange = false } = {}) {
         window.randomModeSource = 'discover';
     }
 
+    const isInitialLoad = lastRenderedRoute === null;
+    // Aynı platform sayfasında yalnızca filtre sorgusu değişiyorsa odak basılan filtrede kalmalı.
+    const isPlatformFilterChange =
+        !isInitialLoad &&
+        route.page === 'platform' &&
+        parseCleanUrl(lastRenderedRoute, { readOnly: true }).page === 'platform';
+
     if (lastRenderedRoute === currentUrl && !searchFilterChange) {
         return;
     }
@@ -655,64 +662,39 @@ function handleRoute({ searchFilterChange = false } = {}) {
             )
         );
 
-    const randomModal =
-        document.getElementById('random-modal');
-
     // Transient overlays must never survive a real route/history change.
-    if (
-        trailerModal &&
-        !preserveTrailerPip
+    const preservedModals = [];
+    if (preserveTrailerPip) {
+        preservedModals.push('trailer-modal');
+    }
+    if (route.page === 'movie') {
+        preservedModals.push('details-modal');
+    } else if (
+        shouldRestoreDetailsFocus &&
+        detailsModal &&
+        window.ModalManager &&
+        window.ModalManager.isModalOpen(detailsModal)
     ) {
-        if (
-            window.ModalManager &&
-            window.ModalManager.isModalOpen(
-                trailerModal
-            )
-        ) {
-            window.ModalManager.closeModal(
-                trailerModal,
-                {
-                    skipFocusRestore: true
-                }
-            );
-        } else if (
-            trailerModal.classList.contains(
-                'active'
-            )
-        ) {
-            trailerModal.classList.remove(
-                'active'
-            );
-            trailerModal.setAttribute(
-                'aria-hidden',
-                'true'
-            );
-            trailerModal.inert = true;
-        }
+        preservedModals.push('details-modal');
+    }
+    if (route.page === 'actor') {
+        preservedModals.push('actor-modal');
     }
 
-    if (randomModal) {
-        if (window.ModalManager && window.ModalManager.isModalOpen(randomModal)) {
-            window.ModalManager.closeModal(randomModal, { skipFocusRestore: true });
-        } else if (randomModal.classList.contains('active')) {
-            randomModal.classList.remove('active');
-            randomModal.setAttribute('aria-hidden', 'true');
-            randomModal.inert = true;
-        }
-    }
-
-    const shareListModal = document.getElementById('share-list-modal');
-    if (shareListModal) {
-        if (shareListModal.classList.contains('active') && typeof cancelShareListSearch === 'function') {
-            cancelShareListSearch();
-        }
-        if (window.ModalManager && window.ModalManager.isModalOpen(shareListModal)) {
-            window.ModalManager.closeModal(shareListModal, { skipFocusRestore: true });
-        } else if (shareListModal.classList.contains('active')) {
-            shareListModal.classList.remove('active');
-            shareListModal.setAttribute('aria-hidden', 'true');
-            shareListModal.inert = true;
-        }
+    if (window.ModalManager && typeof window.ModalManager.closeAll === 'function') {
+        window.ModalManager.closeAll({
+            except: preservedModals,
+            skipFocusRestore: true
+        });
+    } else if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+        document.querySelectorAll('.modal.active').forEach(modalEl => {
+            if (preservedModals.includes(modalEl.id)) return;
+            modalEl.classList.remove('active');
+            modalEl.classList.remove('modal-underlay');
+            modalEl.setAttribute('aria-hidden', 'true');
+            modalEl.inert = true;
+            modalEl.style.removeProperty('display');
+        });
     }
 
     if (detailsModal && route.page !== 'movie') {
@@ -777,14 +759,10 @@ function handleRoute({ searchFilterChange = false } = {}) {
         );
     }
 
-    if (actorModal && route.page !== 'actor') {
-        if (window.ModalManager && window.ModalManager.isModalOpen(actorModal)) {
-            window.ModalManager.closeModal(actorModal, { skipFocusRestore: true });
-        } else {
-            actorModal.style.display = 'none';
-            actorModal.classList.remove('active');
-            actorModal.setAttribute('aria-hidden', 'true');
-        }
+    if (actorModal && route.page !== 'actor' && !window.ModalManager?.isModalOpen(actorModal)) {
+        actorModal.style.display = 'none';
+        actorModal.classList.remove('active');
+        actorModal.setAttribute('aria-hidden', 'true');
     }
 
     if (window.player) {
@@ -826,9 +804,12 @@ function handleRoute({ searchFilterChange = false } = {}) {
 
     updateRouteSeoMeta(getDefaultRouteSeoMeta(route));
 
+    let redirected = false;
+
     switch (route.page) {
         case "movie":
             if (!isValidRouteId(route.id)) {
+                redirected = true;
                 navigate(
                     'platform',
                     { replace: true }
@@ -845,6 +826,7 @@ function handleRoute({ searchFilterChange = false } = {}) {
 
         case "actor":
             if (!isValidRouteId(route.id)) {
+                redirected = true;
                 navigate(
                     'home',
                     { replace: true }
@@ -869,6 +851,7 @@ function handleRoute({ searchFilterChange = false } = {}) {
                     route.query.trim();
 
                 if (!queryStr) {
+                    redirected = true;
                     navigate(
                         'platform',
                         { replace: true }
@@ -890,16 +873,6 @@ function handleRoute({ searchFilterChange = false } = {}) {
                         )
                     );
 
-                document
-                    .querySelectorAll(
-                        '.nav-links a'
-                    )
-                    .forEach(link =>
-                        link.classList.remove(
-                            'active'
-                        )
-                    );
-
                 const tabEl =
                     document.getElementById(
                         'platform'
@@ -916,10 +889,17 @@ function handleRoute({ searchFilterChange = false } = {}) {
                         '.nav-links a[onclick*="platform"]'
                     );
 
-                if (navLink) {
-                    navLink.classList.add(
-                        'active'
-                    );
+                if (typeof setActiveNavCurrent === 'function') {
+                    setActiveNavCurrent(navLink);
+                } else {
+                    document
+                        .querySelectorAll('.nav-links a')
+                        .forEach(link => {
+                            const isCurrent = Boolean(navLink && link === navLink);
+                            link.classList.toggle('active', isCurrent);
+                            if (isCurrent) link.setAttribute('aria-current', 'page');
+                            else link.removeAttribute('aria-current');
+                        });
                 }
 
                 const searchInput =
@@ -953,6 +933,7 @@ function handleRoute({ searchFilterChange = false } = {}) {
 
                 searchMovie(true, searchFilterChange, routeContext);
             } else {
+                redirected = true;
                 navigate(
                     'platform',
                     { replace: true }
@@ -989,5 +970,20 @@ function handleRoute({ searchFilterChange = false } = {}) {
                 routeContext
             );
             break;
+    }
+
+    if (
+        !isInitialLoad &&
+        !searchFilterChange &&
+        !isPlatformFilterChange &&
+        !redirected &&
+        !shouldRestoreDetailsFocus &&
+        route.page !== 'movie' &&
+        route.page !== 'actor'
+    ) {
+        const mainEl = document.getElementById('main-content');
+        if (mainEl && !mainEl.inert && typeof mainEl.focus === 'function') {
+            mainEl.focus({ preventScroll: true });
+        }
     }
 }

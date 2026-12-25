@@ -679,6 +679,8 @@ async function runBrowserTests() {
         ]);
         fs.writeFileSync(lbZipPath, lbZipBuffer);
 
+        // This section dispatches synthetic mouse events; keep the real pointer off the preview so it adds none of its own
+        await page.mouse.move(0, 0);
         await (await page.$('#external-import-file')).uploadFile(lbZipPath);
         await page.waitForSelector('#external-import-modal.active #external-import-preview-section:not([hidden])', { timeout: 10000 });
 
@@ -712,14 +714,12 @@ async function runBrowserTests() {
         assert.match(previewState.text, /Suspiria/i);
 
         // Hover persistence: leaving candidate label and entering poster preview within close delay must keep preview open
-        await page.evaluate(() => {
+        await page.evaluate(async () => {
             const label = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip)');
             if (label) {
                 label.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
             }
-        });
-        await new Promise(resolve => setTimeout(resolve, 50));
-        await page.evaluate(() => {
+            await new Promise(resolve => setTimeout(resolve, 50));
             const box = document.getElementById('external-import-poster-preview');
             if (box) {
                 box.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
@@ -744,7 +744,7 @@ async function runBrowserTests() {
                 box.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
             }
         });
-        await new Promise(resolve => setTimeout(resolve, 220));
+        await page.waitForFunction(() => document.getElementById('external-import-poster-preview').hidden, { timeout: 5000 });
         const afterPreviewLeave = await page.evaluate(() => {
             const box = document.getElementById('external-import-poster-preview');
             const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
@@ -858,11 +858,15 @@ async function runBrowserTests() {
         // Two-step Escape order: first Escape closes open poster preview, second Escape closes modal
         await (await page.$('#external-import-file')).uploadFile(lbZipPath);
         await page.waitForSelector('#external-import-modal.active #external-import-preview-section:not([hidden])', { timeout: 10000 });
+        // The pointer rests on the option: hiding the preview must not re-open it through a synthetic mouseenter
+        await page.hover('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip)');
+        await page.waitForSelector('#external-import-poster-preview:not([hidden])', { timeout: 5000 });
         await page.evaluate(() => {
             const radio = document.querySelector('#external-import-ambiguous-list .external-import-candidate-option:not(.is-skip) input[type="radio"]');
             if (radio) radio.focus();
         });
         await page.keyboard.press('Escape');
+        await new Promise(resolve => setTimeout(resolve, 300));
         const midEscapeState = await page.evaluate(() => ({
             previewHidden: document.getElementById('external-import-poster-preview')?.hidden,
             modalActive: document.getElementById('external-import-modal')?.classList.contains('active')

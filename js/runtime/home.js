@@ -548,7 +548,8 @@ function startHorizontalAutoScroll(container, setController, getController) {
         }
         isDragging = false;
         position = clampPosition(container.scrollLeft);
-        syncAnimationState();
+        // makeScrollable 'active' sınıfını aynı olayda bu dinleyiciden sonra kaldırır; durum sonraki karede okunur.
+        requestAnimationFrame(syncAnimationState);
     }
 
     function onScroll() {
@@ -2092,7 +2093,7 @@ async function loadTrendingActors(
         }
 
         container.innerHTML =
-            "<div style='color:red'>Oyuncular yüklenemedi.</div>";
+            '<div class="status-text-danger">Oyuncular yüklenemedi.</div>';
     }
 }
 
@@ -2184,7 +2185,7 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
         poster;
 
     image.alt =
-        collectionName;
+        '';
 
     image.width = 320;
     image.height = 180;
@@ -2214,7 +2215,7 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
     const title =
         document
             .createElement(
-                'h4'
+                'h3'
             );
 
     title.style.cssText =
@@ -2245,7 +2246,6 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
 
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-label', `${collectionName}, ${parts.length} Film`);
 
     card.append(
         image,
@@ -2765,7 +2765,7 @@ async function openCollection(
             );
 
         heading.style.cssText =
-            'color:var(--primary-color);' +
+            'color:var(--primary-text);' +
             'font-size:2rem;' +
             'margin-bottom:10px;';
 
@@ -2842,7 +2842,7 @@ async function openCollection(
         }
 
         container.innerHTML =
-            "<div style='color:red'>Hata oluştu.</div>";
+            '<div class="status-text-danger">Hata oluştu.</div>';
     }
 }
 
@@ -3003,8 +3003,8 @@ async function loadSmartRecommendations(
                 }
                 list.innerHTML = `
                     <div class="recommendations-empty-state" style="grid-column: 1 / -1; text-align: center; padding: 30px 15px; color: var(--text-muted);">
-                        <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-color); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
-                        <h4 style="color: var(--text-color); margin-bottom: 8px;">Henüz Yeterli Puanlama Yok</h4>
+                        <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-text); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
+                        <h3 style="color: var(--text-color); margin-bottom: 8px; font-size: 1rem;">Henüz Yeterli Puanlama Yok</h3>
                         <p style="max-width: 450px; margin: 0 auto; line-height: 1.5;">İzlediğiniz film veya dizilere puan vererek zevkinize özel akıllı önerileri burada görebilirsiniz.</p>
                     </div>
                 `;

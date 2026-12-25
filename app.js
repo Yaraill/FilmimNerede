@@ -81,6 +81,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (topModal.id === 'trailer-modal') {
                         closeTrailer(null, true);
                     } else if (topModal.id === 'details-modal') {
+                        if (typeof closeOpenRateMenus === 'function' && closeOpenRateMenus({ container: topModal.element, restoreFocus: true })) {
+                            return;
+                        }
                         closeDetails(null, true);
                     } else if (topModal.id === 'random-modal') {
                         closeRandom(null, true);
@@ -91,8 +94,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else if (topModal.id === 'external-import-modal') {
                         const posterPreview = document.getElementById('external-import-poster-preview');
                         if (posterPreview && !posterPreview.hidden) {
-                            if (typeof hideExternalImportPosterPreview === 'function') {
-                                hideExternalImportPosterPreview();
+                            if (typeof dismissExternalImportPosterPreview === 'function') {
+                                dismissExternalImportPosterPreview();
                             } else {
                                 posterPreview.hidden = true;
                             }
@@ -235,7 +238,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }, { rootMargin: '200px' });
         observer.observe(loadMoreBtn);
-        // Hide button visually but keep it in DOM for observer
+        // Hide button visually and remove from keyboard tab order while keeping layout box for observer
+        loadMoreBtn.setAttribute('tabindex', '-1');
+        loadMoreBtn.setAttribute('aria-hidden', 'true');
         loadMoreBtn.style.opacity = '0';
         loadMoreBtn.style.pointerEvents = 'none';
         loadMoreBtn.style.height = '10px';
@@ -518,7 +523,6 @@ function renderSection(tabId, routeContext = null) {
     toggleSelectVisibility('providerFilter', false);
     
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-    document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
 
     const tabEl = document.getElementById(tabId);
     if(tabEl) tabEl.classList.add('active-tab');
@@ -526,7 +530,16 @@ function renderSection(tabId, routeContext = null) {
     const link = tabId === 'not-found'
         ? null
         : document.querySelector(`.nav-links a[onclick*="${tabId}"]`);
-    if(link) link.classList.add('active');
+    if (typeof setActiveNavCurrent === 'function') {
+        setActiveNavCurrent(link);
+    } else {
+        document.querySelectorAll('.nav-links a').forEach(nav => {
+            const isCurrent = Boolean(link && nav === link);
+            nav.classList.toggle('active', isCurrent);
+            if (isCurrent) nav.setAttribute('aria-current', 'page');
+            else nav.removeAttribute('aria-current');
+        });
+    }
 
     if (tabId === 'now-playing') {
         loadNowPlaying(routeContext, routePage);
