@@ -366,8 +366,17 @@ function saveTvProgressMap(tvId, progressMap) {
         document.querySelector('#profile.active-tab, #tv-tracker-grid')) {
         renderTvTrackerSection();
     }
-    if (typeof refreshProfileWatchStats === 'function' && document.getElementById('profile-stats-container')) {
-        refreshProfileWatchStats();
+    const profileTab = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('profile')
+        : null;
+    const isProfileActive = Boolean(profileTab && profileTab.classList && profileTab.classList.contains('active-tab'));
+    if (isProfileActive &&
+        typeof refreshProfileWatchStats === 'function' &&
+        document.getElementById('profile-stats-container')) {
+        const activeRouteContext = typeof getActiveProfileRouteContext === 'function'
+            ? getActiveProfileRouteContext()
+            : null;
+        refreshProfileWatchStats(activeRouteContext);
     }
     return true;
 }
@@ -743,17 +752,22 @@ function createMovieCard(item, mediaType = "movie", tabContext = "", renderOptio
         const syncProviderHtml = typeof getSyncCachedProvidersHtml === 'function'
             ? getSyncCachedProvidersHtml(itemId, normalizedMediaType)
             : null;
+        const syncProviderState =
+            syncProviderHtml !== null && typeof getProviderDisplayStateSignature === 'function'
+                ? getProviderDisplayStateSignature()
+                : null;
+        const hydratedAttr = syncProviderState
+            ? ` data-providers-hydrated="${escapeAttr(syncProviderState)}"`
+            : '';
         dateOrProviderHtml = `
             <div
-                class="movie-date providers-container providers-${normalizedMediaType}-${itemId} providers-${itemId}" data-media-type="${normalizedMediaType}"
-            >
-                ${syncProviderHtml !== null ? syncProviderHtml : `
+                class="movie-date providers-container providers-${normalizedMediaType}-${itemId} providers-${itemId}" data-media-type="${normalizedMediaType}"${hydratedAttr}
+            >${syncProviderHtml !== null ? syncProviderHtml : `
                 <span class="provider-loading-shimmer" role="status">
                     <span class="provider-shimmer-dot" aria-hidden="true"></span>
                     <span class="provider-shimmer-dot" aria-hidden="true"></span>
                     <span class="sr-only">Platformlar aranıyor...</span>
-                </span>`}
-            </div>
+                </span>`}</div>
         `;
     }
 

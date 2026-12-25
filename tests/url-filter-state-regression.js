@@ -487,6 +487,7 @@ async function runTest() {
     let browser;
     const discoverRequests = [];
     const searchRequests = [];
+    const movieDetailRequests = [];
     const subscriptionMovies = ['MUBI Film', 'Disney Film', 'Other Film'].map((title, index) => ({
         id: 64001 + index, title, media_type: 'movie', popularity: 90 - index,
         release_date: '2024-02-29', poster_path: '/film.jpg', genre_ids: [18]
@@ -578,6 +579,10 @@ async function runTest() {
 
             if (url.pathname.startsWith('/3/discover/')) {
                 discoverRequests.push(rawUrl);
+                const reqPage = Number(url.searchParams.get('page') || '1');
+                const hasRuntimeBound =
+                    url.searchParams.has('with_runtime.gte') ||
+                    url.searchParams.has('with_runtime.lte');
                 const year =
                     url.searchParams.get('primary_release_year') ||
                     url.searchParams.get('first_air_date_year') ||
@@ -588,18 +593,22 @@ async function runTest() {
                     type === 'movie' &&
                     year === '2024' &&
                     sort === 'primary_release_date.asc';
-                const title = year
+                const baseTitle = year
                     ? `${isStaleFixture ? 'Stale' : 'Fresh'} ${year}`
                     : `Platform ${type}`;
+                const title = reqPage > 1 ? `${baseTitle} Page ${reqPage}` : baseTitle;
+                const movieId = reqPage > 1
+                    ? 62100 + reqPage
+                    : (isStaleFixture ? 62024 : (year === '2023' ? 62023 : 62001));
 
                 tmdbResponse(
                     request,
                     {
-                        page: 1,
-                        total_pages: 1,
+                        page: reqPage,
+                        total_pages: hasRuntimeBound ? 2 : 1,
                         results: [
                             {
-                                id: isStaleFixture ? 62024 : (year === '2023' ? 62023 : 62001),
+                                id: movieId,
                                 title: type === 'movie' ? title : undefined,
                                 name: type === 'tv' ? title : undefined,
                                 media_type: type,
@@ -672,6 +681,7 @@ async function runTest() {
             }
 
             if (/\/3\/movie\/\d+$/.test(url.pathname)) {
+                movieDetailRequests.push(rawUrl);
                 tmdbResponse(request, { runtime: 100 });
                 return;
             }
@@ -740,9 +750,13 @@ async function runTest() {
             'Discover request should include restored provider'
         );
         assert(
-            directDiscoverUrl.searchParams.get('with_runtime.gte') === '90' &&
+            directDiscoverUrl.searchParams.get('with_runtime.gte') === '91' &&
                 directDiscoverUrl.searchParams.get('with_runtime.lte') === '105',
-            'Discover request should include restored runtime bounds'
+            'Discover request should include exact restored runtime bounds (91-105)'
+        );
+        assert(
+            movieDetailRequests.length === 0,
+            `Runtime-filtered Discover load must not refetch /movie/{id} details (got ${movieDetailRequests.length})`
         );
         assert(
             directDiscoverUrl.searchParams.get('sort_by') === 'vote_average.desc',
@@ -1040,8 +1054,82 @@ async function testCustomYearRangeFilter(page, discoverRequests) {
     );
 }
 
+async function testExactDiscoverRuntimeBounds(page, discoverRequests, movieDetailRequests) {
+    const runtimeBuckets = [
+        { option: '90', expectedGte: '1', expectedLte: '90' },
+        { option: '120', expectedGte: '91', expectedLte: '105' },
+        { option: '150', expectedGte: '106', expectedLte: '135' },
+        { option: '180', expectedGte: '136', expectedLte: null }
+    ];
+
+    const detailCountBefore = movieDetailRequests.length;
+
+    for (const bucket of runtimeBuckets) {
+        const discoverCountBefore = discoverRequests.length;
+        await page.evaluate(
+            opt => navigate(`platform?media=movie&runtime=${opt}`),
+            bucket.option
+        );
+        await page.waitForFunction(
+            opt =>
+                document.getElementById('runtimeFilter')?.value === opt &&
+                document.querySelectorAll('#search-results .movie-card:not(.skeleton-card)').length > 0,
+            { timeout: 10000 },
+            bucket.option
+        );
+
+        const bucketDiscoverUrls = discoverRequests
+            .slice(discoverCountBefore)
+            .map(u => new URL(u))
+            .filter(u => u.pathname === '/3/discover/movie');
+
+        assert(
+            bucketDiscoverUrls.length >= 1,
+            `Runtime option ${bucket.option} should issue a /discover/movie request`
+        );
+        const latest = bucketDiscoverUrls[bucketDiscoverUrls.length - 1];
+        assert(
+            latest.searchParams.get('with_runtime.gte') === bucket.expectedGte,
+            `Runtime option ${bucket.option} should send with_runtime.gte=${bucket.expectedGte} (got ${latest.searchParams.get('with_runtime.gte')})`
+        );
+        assert(
+            latest.searchParams.get('with_runtime.lte') === bucket.expectedLte,
+            `Runtime option ${bucket.option} should send with_runtime.lte=${bucket.expectedLte} (got ${latest.searchParams.get('with_runtime.lte')})`
+        );
+    }
+
+    // Verify pagination (page 2) on runtime-filtered Discover also uses exact bounds and zero /movie/{id} calls
+    const discoverBeforePage2 = discoverRequests.length;
+    await page.waitForSelector('#loadMoreBtn', { visible: true, timeout: 10000 });
+    await page.click('#loadMoreBtn');
+    await page.waitForFunction(
+        () => document.querySelector('#search-results')?.textContent.includes('Page 2'),
+        { timeout: 10000 }
+    );
+
+    const page2Urls = discoverRequests
+        .slice(discoverBeforePage2)
+        .map(u => new URL(u))
+        .filter(u => u.pathname === '/3/discover/movie' && u.searchParams.get('page') === '2');
+
+    assert(
+        page2Urls.length === 1,
+        `Pagination should issue exactly one page=2 /discover/movie request (got ${page2Urls.length})`
+    );
+    assert(
+        page2Urls[0].searchParams.get('with_runtime.gte') === '136' &&
+            page2Urls[0].searchParams.get('with_runtime.lte') === null,
+        'Pagination should preserve exact runtime bounds for option 180'
+    );
+    assert(
+        movieDetailRequests.length === detailCountBefore,
+        `Runtime-filtered Discover loads and pagination must make 0 /movie/{id} requests (got ${movieDetailRequests.length - detailCountBefore})`
+    );
+}
+
         await testMyPlatforms(page, discoverRequests);
         await testCustomYearRangeFilter(page, discoverRequests);
+        await testExactDiscoverRuntimeBounds(page, discoverRequests, movieDetailRequests);
         await testCalendarLinks(page, calendarMovie);
 
         assert(

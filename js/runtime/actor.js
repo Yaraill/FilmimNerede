@@ -1109,8 +1109,14 @@ async function renderActor(
     }
         
         if (!isRouteContextCurrent(routeContext, "actor", actorId)) return;
+        let cardsHtml = '';
         for (let i = 0; i < pagedMovies.length; i++) {
-            container.insertAdjacentHTML('beforeend', createMovieCard(pagedMovies[i], pagedMovies[i].media_type, ""));
+            cardsHtml += createMovieCard(pagedMovies[i], pagedMovies[i].media_type, "");
+        }
+        if (cardsHtml) {
+            container.insertAdjacentHTML('beforeend', cardsHtml);
+        }
+        for (let i = 0; i < pagedMovies.length; i++) {
             fetchAndInjectProviders(pagedMovies[i].id, pagedMovies[i].media_type, null, routeContext);
         }
         
