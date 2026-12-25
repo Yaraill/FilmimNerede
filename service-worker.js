@@ -1,4 +1,4 @@
-const CACHE_NAME = 'filmimnerede-v142';
+const CACHE_NAME = 'filmimnerede-v143';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -10,7 +10,7 @@ const ASSETS_TO_CACHE = [
   '/js/runtime/lazy-loader.js?v=1',
   '/js/runtime/router.js?v=13',
   '/js/runtime/shared-ui.js?v=20',
-  '/js/runtime/providers.js?v=10',
+  '/js/runtime/providers.js?v=11',
   '/js/runtime/platform.js?v=17',
   '/js/runtime/search.js?v=8',
   '/js/runtime/movie.js?v=22',

@@ -511,6 +511,13 @@ async function runTest() {
             { timeout: 8000 }
         );
 
+        await page.evaluate(() => {
+            const firstCard = document.querySelector('#search-results .movie-card');
+            if (firstCard) {
+                firstCard.scrollIntoView({ behavior: 'instant', block: 'center' });
+            }
+        });
+
         const getProviderStates = async () => {
             return await page.evaluate(() => {
                 const cards = Array.from(document.querySelectorAll('#search-results .movie-card')).slice(0, 3);
@@ -1338,9 +1345,24 @@ async function runTest() {
                     })
                 );
 
-                await loadSmartRecommendations();
+                window.location.hash = '#profile';
             }
         );
+
+        await page.waitForFunction(
+            () => {
+                const profileView = document.getElementById('profile');
+                return Boolean(profileView && getComputedStyle(profileView).display !== 'none');
+            },
+            { timeout: 8000 }
+        );
+
+        await page.evaluate(async () => {
+            if (typeof switchProfileTab === 'function') {
+                switchProfileTab('profile-smart-recs');
+            }
+            await loadSmartRecommendations();
+        });
 
         await page.waitForFunction(
             () =>
@@ -1353,6 +1375,18 @@ async function runTest() {
                 timeout: 8000
             }
         );
+
+        await page.evaluate(async () => {
+            const list = document.getElementById('smart-recommendations-list');
+            if (list) {
+                list.scrollIntoView({ behavior: 'instant', block: 'center' });
+                const containers = Array.from(list.querySelectorAll('.providers-container'));
+                for (const container of containers) {
+                    container.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+                    await new Promise(r => setTimeout(r, 30));
+                }
+            }
+        });
 
         await page.waitForFunction(
             () => {
