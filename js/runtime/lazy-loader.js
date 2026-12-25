@@ -72,7 +72,22 @@ function runWhenDomReady(fn) {
     }
 }
 
-function createLazyRuntimeStub(scriptKeys, fnName, { dedupeInFlight = false } = {}) {
+function clearRuntimeLoadError() {
+    document.getElementById('runtime-load-error')?.remove();
+}
+
+function showRuntimeLoadError(message, routeContext, page, id = null) {
+    if (routeContext && !isRouteContextCurrent(routeContext, page, id)) return;
+    clearRuntimeLoadError();
+    const error = document.createElement('div');
+    error.id = 'runtime-load-error';
+    error.className = 'loading status-text-danger';
+    error.setAttribute('role', 'alert');
+    error.textContent = `${message} Lütfen bağlantınızı kontrol edip sayfayı yenileyin.`;
+    document.getElementById('main-content')?.prepend(error);
+}
+
+function createLazyRuntimeStub(scriptKeys, fnName, { dedupeInFlight = false, silent = false } = {}) {
     const keys = Array.isArray(scriptKeys) ? scriptKeys : [scriptKeys];
     let pendingCall = null;
     const stub = async function (...args) {
@@ -84,6 +99,7 @@ function createLazyRuntimeStub(scriptKeys, fnName, { dedupeInFlight = false } = 
                 await Promise.all(keys.map(key => loadRuntimeScript(key)));
             } catch (err) {
                 console.error(`Ertelenmiş modül yüklenemedi (${fnName}):`, err);
+                if (!silent) alert('Bağlantı hatası nedeniyle işlem yapılamadı. Lütfen tekrar deneyin.');
                 return;
             }
             const impl = window[fnName];
@@ -104,6 +120,29 @@ function createLazyRuntimeStub(scriptKeys, fnName, { dedupeInFlight = false } = 
     if (typeof window[fnName] !== 'function') {
         window[fnName] = stub;
     }
+}
+
+// Hover/focus çağrıları: script yüklenirken iptal edilirse gerçek fonksiyon hiç çağrılmaz
+function createCancellableLazyStub(scriptKey, startName, cancelName) {
+    let pendingArgs = null;
+    const start = function (...args) {
+        pendingArgs = args;
+        loadRuntimeScript(scriptKey).then(() => {
+            if (pendingArgs !== args) return;
+            pendingArgs = null;
+            const impl = window[startName];
+            if (typeof impl === 'function' && impl !== start) impl(...args);
+        }).catch(err => {
+            console.error(`Ertelenmiş modül yüklenemedi (${startName}):`, err);
+        });
+    };
+    const cancel = function () {
+        pendingArgs = null;
+    };
+    start.__lazyStub = true;
+    cancel.__lazyStub = true;
+    if (typeof window[startName] !== 'function') window[startName] = start;
+    if (typeof window[cancelName] !== 'function') window[cancelName] = cancel;
 }
 
 function createSafeModalCloseFallback(modalId, fnName) {
@@ -131,19 +170,20 @@ function createSafeModalCloseFallback(modalId, fnName) {
 [
     'openDetails',
     'openTrailer',
-    'renderMovie',
     'togglePiP'
 ].forEach(fnName => createLazyRuntimeStub('movie', fnName));
+createLazyRuntimeStub('movie', 'renderMovie', { silent: true });
+createCancellableLazyStub('movie', 'scheduleMediaDetailPrefetch', 'cancelMediaDetailPrefetch');
 
 // Actor modal & common-actor tool entry points
 [
     'openActorDetails',
-    'renderActor',
-    'handleActorAutocomplete',
     'findCommonMovies',
-    'toggleActorFavorite',
-    'showActorTooltip'
+    'toggleActorFavorite'
 ].forEach(fnName => createLazyRuntimeStub('actor', fnName));
+createLazyRuntimeStub('actor', 'renderActor', { silent: true });
+createLazyRuntimeStub('actor', 'handleActorAutocomplete', { silent: true });
+createCancellableLazyStub('actor', 'showActorTooltip', 'hideActorTooltip');
 
 // Profile, watchlist, rating & shared-list entry points
 [
@@ -151,8 +191,6 @@ function createSafeModalCloseFallback(modalId, fnName) {
     'toggleRateMenu',
     'saveRating',
     'removeRating',
-    'loadProfile',
-    'loadSharedList',
     'openProfileSyncModal',
     'switchProfileTab',
     'pickRandomFromWatchlist',
@@ -166,18 +204,19 @@ function createSafeModalCloseFallback(modalId, fnName) {
     'clearShareListDraft',
     'saveBuiltSharedList',
     'copyBuiltSharedListLink',
-    'openBuiltSharedList',
-    'renderRecentlyViewed'
+    'openBuiltSharedList'
 ].forEach(fnName => createLazyRuntimeStub('profile', fnName));
+['loadProfile', 'loadSharedList', 'renderRecentlyViewed']
+    .forEach(fnName => createLazyRuntimeStub('profile', fnName, { silent: true }));
 
 // Misc: random recommender, advanced search drawer, games & IMAX map entry points
 [
     'fetchRandomMovie',
     'executeDiscover',
-    'startNewGame',
-    'switchGameTab',
-    'loadImaxMap'
+    'switchGameTab'
 ].forEach(fnName => createLazyRuntimeStub('misc', fnName));
+createLazyRuntimeStub('misc', 'loadImaxMap', { silent: true });
+createLazyRuntimeStub('misc', 'startNewGame', { dedupeInFlight: true });
 createLazyRuntimeStub('misc', 'toggleAdvancedSearch', { dedupeInFlight: true });
 createLazyRuntimeStub('misc', 'surpriseMe', { dedupeInFlight: true });
 
@@ -207,7 +246,7 @@ if (typeof window.openExternalImportModal !== 'function') {
     window.openExternalImportModal = openExternalImportModalStub;
 }
 
-// Safe modal close / hover cleanup fallbacks (never fetch deferred scripts on close/mouseleave)
+// Safe modal close fallbacks (never fetch deferred scripts on close)
 createSafeModalCloseFallback('details-modal', 'closeDetails');
 createSafeModalCloseFallback('trailer-modal', 'closeTrailer');
 createSafeModalCloseFallback('actor-modal', 'closeActor');
@@ -216,18 +255,12 @@ createSafeModalCloseFallback('share-list-modal', 'closeShareListModal');
 createSafeModalCloseFallback('external-import-modal', 'closeExternalImportModal');
 createSafeModalCloseFallback('profile-sync-modal', 'closeProfileSyncModal');
 
-if (typeof window.hideActorTooltip !== 'function') {
-    const hideActorTooltipFallback = function () {};
-    hideActorTooltipFallback.__lazyStub = true;
-    window.hideActorTooltip = hideActorTooltipFallback;
-}
-
 // Fallback listener for external-import file input in case a file is selected before importer.js finishes loading
 runWhenDomReady(() => {
     const fileInput = document.getElementById('external-import-file');
     if (fileInput && !fileInput.dataset.lazyImportGuardBound) {
         fileInput.dataset.lazyImportGuardBound = 'true';
-        fileInput.addEventListener('change', async (event) => {
+        fileInput.addEventListener('change', async () => {
             if (isRuntimeScriptLoaded('importer')) return;
             try {
                 await Promise.all([
@@ -235,7 +268,8 @@ runWhenDomReady(() => {
                     loadRuntimeScript('importer')
                 ]);
                 if (typeof window.handleExternalImportFileSelection === 'function') {
-                    window.handleExternalImportFileSelection(event);
+                    // event.currentTarget bekleme sonrası null olduğundan girdi açıkça verilir
+                    window.handleExternalImportFileSelection({ currentTarget: fileInput });
                 }
             } catch (err) {
                 console.error('İçe aktarma modülü yüklenemedi:', err);

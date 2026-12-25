@@ -116,9 +116,12 @@ async function ensureAdvancedPanelReady(page) {
         try {
             await page.click(toggleSelector);
         } catch (_) {}
-        if (!await page.$eval(toggleSelector, el => el.getAttribute('aria-expanded') === 'true')) {
-            await page.$eval(toggleSelector, el => el.click());
-        }
+        // Panel kodu ilk tıklamada yüklenebilir; hemen ikinci kez tıklamak yeni açılan paneli kapatır.
+        await page.waitForFunction(
+            selector => document.querySelector(selector)?.getAttribute('aria-expanded') === 'true',
+            { timeout: 2000 },
+            toggleSelector
+        ).catch(() => page.$eval(toggleSelector, el => el.click()));
     }
 
     // Açılma animasyonunun gerçekten bitmesini bekle.
@@ -235,12 +238,7 @@ async function waitForPlatformState(page, expected) {
             ).map(button => button.id);
             const activeGenres = Array.from(
                 document.querySelectorAll('.genre-pill-btn.active')
-            ).map(button => {
-                const match = button
-                    .getAttribute('onclick')
-                    ?.match(/^setGenre\('([^']*)'/);
-                return match ? match[1] : null;
-            });
+            ).map(button => button.dataset.genre ?? null);
 
             return (
                 document.getElementById('platform')?.classList.contains('active-tab') &&
@@ -785,8 +783,8 @@ async function runTest() {
             await clickAdvancedControl(page, '#yearRangeApplyBtn');
         };
 
-        await clickAdvancedControl(page, '.segment-btn[onclick="setMediaType(\'movie\', this)"]');
-        await clickAdvancedControl(page, '.genre-pill-btn[onclick="setGenre(\'35\', this)"]');
+        await clickAdvancedControl(page, '.segment-btn[data-media-type="movie"]');
+        await clickAdvancedControl(page, '.genre-pill-btn[data-genre="35"]');
         await applyYearUi('2024');
         await page.click('#btn-prov-8');
         await waitForPlatformState(page, {
@@ -956,7 +954,7 @@ async function runTest() {
             activeGenres: ['']
         });
         
-        await clickAdvancedControl(page, '.segment-btn[onclick="setMediaType(\'movie\', this)"]');
+        await clickAdvancedControl(page, '.segment-btn[data-media-type="movie"]');
         await page.select('#sortByFilter', 'primary_release_date.asc');
         await page.$eval('#yearFromInput', el => { el.value = '2024'; });
         await page.$eval('#yearToInput', el => { el.value = ''; });

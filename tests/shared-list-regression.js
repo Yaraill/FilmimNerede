@@ -17,12 +17,12 @@ const mimeTypes = {
 const maliciousTitle = '<img src=x onerror=window.__xss=1>';
 const maliciousRoute = 'list?title=%3Cimg%20src%3Dx%20onerror%3Dwindow.__xss%3D1%3E&items=m550,t1396';
 const expectedNav = [
-    ['/', "switchTab(event, 'now-playing')"],
-    ['/vizyon', "switchTab(event, 'vizyon')"],
-    ['/nerede-izlerim', "switchTab(event, 'platform')"],
-    ['/profilim', "switchTab(event, 'profile')"],
-    ['/oyunlar', "switchTab(event, 'games')"],
-    ['/imax', "switchTab(event, 'imax')"]
+    ['/', 'now-playing'],
+    ['/vizyon', 'vizyon'],
+    ['/nerede-izlerim', 'platform'],
+    ['/profilim', 'profile'],
+    ['/oyunlar', 'games'],
+    ['/imax', 'imax']
 ];
 
 function testQueryHelpers() {
@@ -274,7 +274,7 @@ async function testSharedList(page, origin, listDetailRequests) {
     await page.goto(origin + '/#' + maliciousRoute, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelectorAll('#shared-list-grid .provider-logo').length === 2);
     assert.deepEqual(await page.$$eval('.nav-links a', links => links.map(link => [
-        link.getAttribute('href'), link.getAttribute('onclick')
+        link.getAttribute('href'), link.dataset.tab
     ])), expectedNav);
     assert.equal(await page.$eval('#shared-list-title', el => el.textContent), maliciousTitle);
     assert.equal(await page.$('#shared-list-title img'), null);

@@ -462,12 +462,9 @@ async function runTest() {
         movieDetailMaxActive = 0;
         movieDetailRequestedIds.length = 0;
 
-        await page.evaluate(async () => {
-            // movie.js is lazily loaded on non-movie routes; load it to simulate
-            // a session where movie details were previously viewed and cached.
-            if (typeof loadRuntimeScript === 'function') {
-                await loadRuntimeScript('movie');
-            }
+        // movieDetailCache lives in the deferred movie.js
+        await page.evaluate(() => loadRuntimeScript('movie'));
+        await page.evaluate(() => {
             // Clear provider filter so we test runtime filter cleanly
             document.getElementById('providerFilter').value = '';
             platformMovieRuntimeCache.clear();

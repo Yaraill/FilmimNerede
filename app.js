@@ -18,6 +18,318 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+(function initExternalBootstrap() {
+    const faLink = document.getElementById('font-awesome-stylesheet');
+    if (faLink) {
+        const activateFa = () => {
+            faLink.media = 'all';
+        };
+        faLink.addEventListener('load', activateFa, { once: true });
+        if (faLink.sheet || document.readyState === 'complete') {
+            activateFa();
+        } else {
+            window.addEventListener('load', activateFa, { once: true });
+        }
+    }
+
+    if ('serviceWorker' in navigator) {
+        const registerSw = () => {
+            navigator.serviceWorker.register('/service-worker.js')
+                .then(() => console.log('Service Worker registered'))
+                .catch(err => console.log('Service Worker error', err));
+        };
+        if (document.readyState === 'complete') {
+            registerSw();
+        } else {
+            window.addEventListener('load', registerSw, { once: true });
+        }
+    }
+})();
+
+function initDelegatedUiListeners() {
+    const parseNumericAttr = (value) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : value;
+    };
+
+    document.addEventListener('click', (e) => {
+        if (!(e.target instanceof Element)) return;
+
+        const stopEl = e.target.closest('[data-stop-propagation="true"]');
+        if (stopEl) {
+            e.stopPropagation();
+        }
+
+        const actionEl = e.target.closest('[data-action]');
+        if (actionEl) {
+            const action = actionEl.dataset.action;
+            switch (action) {
+                case 'navigate-home':
+                    navigate('home');
+                    return;
+                case 'navigate-platform':
+                    if (typeof navigate === 'function') navigate('platform');
+                    return;
+                case 'toggle-mobile-menu':
+                    toggleMobileMenu();
+                    return;
+                case 'switch-tab':
+                    switchTab(e, actionEl.dataset.tab);
+                    return;
+                case 'toggle-theme':
+                    toggleTheme();
+                    return;
+                case 'search-movie':
+                    searchMovie(true);
+                    return;
+                case 'surprise-me':
+                    surpriseMe();
+                    return;
+                case 'platform-provider':
+                    handlePlatformButtonClick(parseNumericAttr(actionEl.dataset.providerId));
+                    return;
+                case 'toggle-my-platforms-filter':
+                    toggleMyPlatformsFilter();
+                    return;
+                case 'toggle-my-platforms-picker':
+                    toggleMyPlatformsPicker();
+                    return;
+                case 'toggle-subscribed-provider':
+                    toggleSubscribedProvider(parseNumericAttr(actionEl.dataset.providerId));
+                    return;
+                case 'toggle-advanced-search':
+                    toggleAdvancedSearch();
+                    return;
+                case 'switch-view-mode':
+                    switchViewMode(actionEl.dataset.viewMode);
+                    return;
+                case 'load-more-results':
+                    loadMoreResults();
+                    return;
+                case 'open-profile-sync-modal':
+                    openProfileSyncModal();
+                    return;
+                case 'switch-profile-tab':
+                    switchProfileTab(actionEl.dataset.profileTab, actionEl);
+                    return;
+                case 'share-watchlist-quick':
+                    shareWatchlistQuick();
+                    return;
+                case 'open-share-list-builder':
+                    openShareListBuilder();
+                    return;
+                case 'pick-random-from-watchlist':
+                    pickRandomFromWatchlist();
+                    return;
+                case 'switch-game-tab':
+                    switchGameTab(actionEl.dataset.gameTab, actionEl);
+                    return;
+                case 'start-new-game':
+                    startNewGame();
+                    return;
+                case 'find-common-movies':
+                    findCommonMovies();
+                    return;
+                case 'add-shared-list-to-watchlist':
+                    addSharedListToWatchlist();
+                    return;
+                case 'pick-random-from-shared-list':
+                    pickRandomFromSharedList();
+                    return;
+                case 'copy-current-shared-list-link':
+                    copyCurrentSharedListLink();
+                    return;
+                case 'open-share-list-builder-from-current':
+                    openShareListBuilderFromCurrent();
+                    return;
+                case 'save-current-shared-list-to-profile':
+                    saveCurrentSharedListToProfile();
+                    return;
+                case 'close-trailer':
+                    closeTrailer(null, true);
+                    return;
+                case 'toggle-pip':
+                    togglePiP(e);
+                    return;
+                case 'close-random':
+                    closeRandom(null, true);
+                    return;
+                case 'fetch-random-movie':
+                    if (actionEl.dataset.keepOpen === 'true') {
+                        fetchRandomMovie(true);
+                    } else {
+                        fetchRandomMovie();
+                    }
+                    return;
+                case 'close-share-list-modal':
+                    closeShareListModal(null, true);
+                    return;
+                case 'clear-share-list-draft':
+                    clearShareListDraft();
+                    return;
+                case 'save-built-shared-list':
+                    saveBuiltSharedList();
+                    return;
+                case 'copy-built-shared-list-link':
+                    copyBuiltSharedListLink();
+                    return;
+                case 'open-built-shared-list':
+                    openBuiltSharedList();
+                    return;
+                case 'close-profile-sync-modal':
+                    closeProfileSyncModal(null, true);
+                    return;
+                case 'close-details':
+                    closeDetails(null, true);
+                    return;
+                case 'close-actor':
+                    closeActor(null, true);
+                    return;
+                case 'set-media-type':
+                    setMediaType(actionEl.dataset.mediaType, actionEl);
+                    return;
+                case 'set-genre':
+                    setGenre(actionEl.dataset.genre ?? '', actionEl);
+                    return;
+                case 'apply-custom-year-filter':
+                    applyCustomYearFilterFromInputs();
+                    return;
+                case 'clear-custom-year-filter':
+                    applyCustomYearFilter('', '');
+                    return;
+                case 'reset-all-platform-filters':
+                    resetAllPlatformFilters();
+                    return;
+                case 'toggle-watchlist':
+                    toggleWatchlist(actionEl, parseNumericAttr(actionEl.dataset.mediaId), actionEl.dataset.mediaType);
+                    return;
+                case 'toggle-rate-menu':
+                    toggleRateMenu(parseNumericAttr(actionEl.dataset.id));
+                    return;
+                case 'save-rating':
+                    saveRating(parseNumericAttr(actionEl.dataset.id), parseNumericAttr(actionEl.dataset.rating), actionEl.dataset.type);
+                    return;
+                case 'remove-rating':
+                    removeRating(parseNumericAttr(actionEl.dataset.id), actionEl.dataset.type);
+                    return;
+                case 'open-trailer':
+                    openTrailer(parseNumericAttr(actionEl.dataset.id), actionEl.dataset.type);
+                    return;
+                case 'share-movie':
+                    shareMovie(parseNumericAttr(actionEl.dataset.id), actionEl.dataset.type);
+                    return;
+                case 'buy-ticket':
+                    buyTicket(parseNumericAttr(actionEl.dataset.id));
+                    return;
+                case 'open-details':
+                    openDetails(parseNumericAttr(actionEl.dataset.id), actionEl.dataset.type);
+                    return;
+                case 'movie-link':
+                    handleMovieLinkClick(e, parseNumericAttr(actionEl.dataset.id), actionEl.dataset.type);
+                    return;
+                default:
+                    return;
+            }
+        }
+
+        const backdropType = e.target.dataset?.backdropClose;
+        if (backdropType) {
+            switch (backdropType) {
+                case 'trailer':
+                    closeTrailer(e);
+                    break;
+                case 'random':
+                    closeRandom(e);
+                    break;
+                case 'share-list':
+                    closeShareListModal(e);
+                    break;
+                case 'profile-sync':
+                    closeProfileSyncModal(e);
+                    break;
+                case 'details':
+                    closeDetails(e);
+                    break;
+                case 'actor':
+                    closeActor(e);
+                    break;
+                default:
+                    break;
+            }
+        }
+    });
+
+    document.addEventListener('change', (e) => {
+        if (!(e.target instanceof Element)) return;
+        const changeAction = e.target.dataset?.changeAction;
+        if (changeAction === 'update-city') {
+            updateCity();
+        } else if (changeAction === 'apply-platform-filters') {
+            applyPlatformFilters();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (!(e.target instanceof Element)) return;
+        const homeEl = e.target.closest('[data-action="navigate-home"]');
+        if (homeEl && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            navigate('home');
+        }
+    });
+
+    document.addEventListener('keypress', (e) => {
+        if (!(e.target instanceof Element)) return;
+        if (e.target.dataset?.enterAction === 'search-movie' && e.key === 'Enter') {
+            searchMovie(true);
+        }
+    });
+
+    document.addEventListener('keyup', (e) => {
+        if (!(e.target instanceof Element)) return;
+        const keyupAction = e.target.dataset?.keyupAction;
+        if (keyupAction === 'search-input') {
+            handleSearchInput(e);
+        } else if (keyupAction === 'actor-autocomplete') {
+            handleActorAutocomplete(e, parseNumericAttr(e.target.dataset.actorSlot));
+        }
+    });
+
+    document.addEventListener('mouseenter', (e) => {
+        if (!(e.target instanceof Element) || !e.target.matches('img[data-hover-prefetch="true"]')) return;
+        const id = parseNumericAttr(e.target.dataset.id);
+        const type = e.target.dataset.type;
+        startHoverSlideshow(e.target, id, type);
+        if (typeof scheduleMediaDetailPrefetch === 'function') {
+            scheduleMediaDetailPrefetch(id, type);
+        }
+    }, true);
+
+    document.addEventListener('mouseleave', (e) => {
+        if (!(e.target instanceof Element) || !e.target.matches('img[data-hover-prefetch="true"]')) return;
+        stopHoverSlideshow(e.target);
+        if (typeof cancelMediaDetailPrefetch === 'function') {
+            cancelMediaDetailPrefetch();
+        }
+    }, true);
+
+    document.addEventListener('focusin', (e) => {
+        if (!(e.target instanceof Element) || !e.target.matches('a[data-focus-prefetch="true"]')) return;
+        if (typeof scheduleMediaDetailPrefetch === 'function') {
+            scheduleMediaDetailPrefetch(parseNumericAttr(e.target.dataset.id), e.target.dataset.type);
+        }
+    });
+
+    document.addEventListener('focusout', (e) => {
+        if (!(e.target instanceof Element) || !e.target.matches('a[data-focus-prefetch="true"]')) return;
+        if (typeof cancelMediaDetailPrefetch === 'function') {
+            cancelMediaDetailPrefetch();
+        }
+    });
+}
+
+initDelegatedUiListeners();
+
 
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -81,6 +393,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (topModal.id === 'trailer-modal') {
                         closeTrailer(null, true);
                     } else if (topModal.id === 'details-modal') {
+                        if (typeof closeOpenRateMenus === 'function' && closeOpenRateMenus({ container: topModal.element, restoreFocus: true })) {
+                            return;
+                        }
                         closeDetails(null, true);
                     } else if (topModal.id === 'random-modal') {
                         closeRandom(null, true);
@@ -91,8 +406,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else if (topModal.id === 'external-import-modal') {
                         const posterPreview = document.getElementById('external-import-poster-preview');
                         if (posterPreview && !posterPreview.hidden) {
-                            if (typeof hideExternalImportPosterPreview === 'function') {
-                                hideExternalImportPosterPreview();
+                            if (typeof dismissExternalImportPosterPreview === 'function') {
+                                dismissExternalImportPosterPreview();
                             } else {
                                 posterPreview.hidden = true;
                             }
@@ -235,7 +550,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }, { rootMargin: '200px' });
         observer.observe(loadMoreBtn);
-        // Hide button visually but keep it in DOM for observer
+        // Hide button visually and remove from keyboard tab order while keeping layout box for observer
+        loadMoreBtn.setAttribute('tabindex', '-1');
+        loadMoreBtn.setAttribute('aria-hidden', 'true');
         loadMoreBtn.style.opacity = '0';
         loadMoreBtn.style.pointerEvents = 'none';
         loadMoreBtn.style.height = '10px';
@@ -510,19 +827,31 @@ function renderSection(tabId, routeContext = null) {
     if (tabId === 'home') tabId = 'now-playing';
     if (tabId === 'list') tabId = 'shared-list';
 
+    if (tabId !== 'now-playing' && typeof stopHomeAutoScroll === 'function') {
+        stopHomeAutoScroll();
+    }
+
     if (tabId !== 'platform') resetPlatformFilterControls();
     toggleSelectVisibility('providerFilter', false);
     
     document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active-tab'));
-    document.querySelectorAll('.nav-links a').forEach(link => link.classList.remove('active'));
 
     const tabEl = document.getElementById(tabId);
     if(tabEl) tabEl.classList.add('active-tab');
     
     const link = tabId === 'not-found'
         ? null
-        : document.querySelector(`.nav-links a[onclick*="${tabId}"]`);
-    if(link) link.classList.add('active');
+        : document.querySelector(`.nav-links a[data-tab="${tabId}"]`);
+    if (typeof setActiveNavCurrent === 'function') {
+        setActiveNavCurrent(link);
+    } else {
+        document.querySelectorAll('.nav-links a').forEach(nav => {
+            const isCurrent = Boolean(link && nav === link);
+            nav.classList.toggle('active', isCurrent);
+            if (isCurrent) nav.setAttribute('aria-current', 'page');
+            else nav.removeAttribute('aria-current');
+        });
+    }
 
     if (tabId === 'now-playing') {
         loadNowPlaying(routeContext, routePage);
@@ -557,11 +886,6 @@ function renderSection(tabId, routeContext = null) {
             });
         }
     } else if (tabId === 'profile') {
-        if (typeof loadRuntimeScript === 'function') {
-            loadRuntimeScript('importer').catch(err => {
-                console.error('İçe aktarma modülü yüklenemedi:', err);
-            });
-        }
         const runProfile = () => {
             if (routeContext && typeof isRouteContextCurrent === 'function' && !isRouteContextCurrent(routeContext, 'profile')) {
                 return;
@@ -575,9 +899,17 @@ function renderSection(tabId, routeContext = null) {
         } else if (typeof loadRuntimeScript === 'function') {
             loadRuntimeScript('profile').then(runProfile).catch(err => {
                 console.error('Profil modülü yüklenemedi:', err);
+                showRuntimeLoadError('Profil yüklenemedi.', routeContext, 'profile');
             });
         } else {
             runProfile();
+        }
+        // Sıralı yürütüldüğü için profile.js'ten sonra istenir; profili geciktirmez
+        if (typeof loadRuntimeScript === 'function') {
+            loadRuntimeScript('importer').catch(err => {
+                console.error('İçe aktarma modülü yüklenemedi:', err);
+                showRuntimeLoadError('İçe aktarma aracı yüklenemedi.', routeContext, 'profile');
+            });
         }
     } else if (tabId === 'shared-list') {
         const runSharedList = () => {
@@ -593,6 +925,7 @@ function renderSection(tabId, routeContext = null) {
         } else if (typeof loadRuntimeScript === 'function') {
             loadRuntimeScript('profile').then(runSharedList).catch(err => {
                 console.error('Paylaşılan liste modülü yüklenemedi:', err);
+                showRuntimeLoadError('Seçki yüklenemedi.', routeContext, 'list');
             });
         } else {
             runSharedList();
@@ -611,6 +944,7 @@ function renderSection(tabId, routeContext = null) {
         } else if (typeof loadRuntimeScript === 'function') {
             loadRuntimeScript('misc').then(runImax).catch(err => {
                 console.error('IMAX harita modülü yüklenemedi:', err);
+                showRuntimeLoadError('IMAX haritası yüklenemedi.', routeContext, 'imax');
             });
         } else {
             runImax();
@@ -619,6 +953,7 @@ function renderSection(tabId, routeContext = null) {
         if (typeof loadRuntimeScript === 'function') {
             Promise.all([loadRuntimeScript('misc'), loadRuntimeScript('actor')]).catch(err => {
                 console.error('Oyunlar modülü yüklenemedi:', err);
+                showRuntimeLoadError('Oyunlar yüklenemedi.', routeContext, 'games');
             });
         }
     }

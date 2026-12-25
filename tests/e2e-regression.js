@@ -245,8 +245,7 @@ if (collectionMatch) {
         
         // Navigate to Platform tab where the search box actually lives to make it visible
         await page.evaluate(() => {
-            const tabs = Array.from(document.querySelectorAll('.nav-links a'));
-            const platformTab = tabs.find(t => t.getAttribute('onclick')?.includes('platform'));
+            const platformTab = document.querySelector('.nav-links a[data-tab="platform"]');
             if (platformTab) platformTab.click();
         });
         await page.waitForSelector('#searchInput', { visible: true });
@@ -445,7 +444,7 @@ if (collectionMatch) {
                 check(titleText.includes('E2E Movie Result'), 'Movie: Title matches (was: ' + titleText + ', cache: ' + cacheItem + ')');
                 
                 // H1. ADD TO WATCHLIST
-                window.toggleWatchlist(null, 70001);
+                await window.toggleWatchlist(null, 70001);
                 await waitRender();
                 
                 const wlRaw = localStorage.getItem('watchlist');
@@ -537,7 +536,7 @@ if (collectionMatch) {
                 );
                 
                 // G. PLATFORM (UI Click)
-                const platformNav = Array.from(document.querySelectorAll('.nav-links a')).find(t => t.getAttribute('onclick')?.includes('platform'));
+                const platformNav = document.querySelector('.nav-links a[data-tab="platform"]');
                 if (platformNav) {
                     platformNav.click();
                 } else {

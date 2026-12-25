@@ -1,5 +1,5 @@
-let trendingActorsAutoScrollInterval = null;
-let curatedCollectionsAutoScrollInterval = null;
+let trendingActorsAutoScrollController = null;
+let curatedCollectionsAutoScrollController = null;
 let trendingActorsRenderToken = 0;
 let curatedCollectionsRenderToken = 0;
 
@@ -384,41 +384,254 @@ function releaseCollectionFetchSlot() {
     }
 }
 
-function startHorizontalAutoScroll(container, setTimer, getTimer) {
-    const existing = getTimer();
-    if (existing !== null) {
-        clearInterval(existing);
-        setTimer(null);
+const HOME_AUTO_SCROLL_PX_PER_MS = 1 / 30;
+
+function isHomeTabActive() {
+    const homeTab = document.getElementById('now-playing');
+    return Boolean(homeTab && homeTab.classList.contains('active-tab'));
+}
+
+function stopHomeAutoScroll() {
+    if (trendingActorsAutoScrollController) {
+        trendingActorsAutoScrollController.stop();
+        trendingActorsAutoScrollController = null;
+    }
+    if (curatedCollectionsAutoScrollController) {
+        curatedCollectionsAutoScrollController.stop();
+        curatedCollectionsAutoScrollController = null;
+    }
+}
+
+function startHorizontalAutoScroll(container, setController, getController) {
+    const existing = getController();
+    if (existing) {
+        existing.stop();
+        setController(null);
+    }
+
+    if (!container) {
+        return null;
     }
 
     if (typeof prefersReducedMotion === 'function' && prefersReducedMotion()) {
-        return;
+        return null;
     }
 
+    let stopped = false;
+    let rafId = null;
+    let lastTimestamp = null;
     let direction = 1;
-    const timer = setInterval(() => {
-        if (
-            document.hidden ||
-            !container.isConnected ||
-            container.offsetParent === null ||
-            container.classList.contains('active')
-        ) {
+    let maxScroll = 0;
+    let position = Math.max(0, container.scrollLeft || 0);
+    let isDragging = container.classList.contains('active');
+    let isIntersecting = typeof IntersectionObserver !== 'function';
+    let intersectionObserver = null;
+    let resizeObserver = null;
+
+    function clampPosition(value) {
+        if (!Number.isFinite(value) || maxScroll <= 0) {
+            return 0;
+        }
+        return Math.min(maxScroll, Math.max(0, value));
+    }
+
+    function cancelScheduledFrame() {
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        lastTimestamp = null;
+    }
+
+    function measureBounds() {
+        if (stopped || !container.isConnected) {
+            maxScroll = 0;
+            return;
+        }
+        maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+        position = clampPosition(position);
+    }
+
+    function canRun() {
+        if (stopped) {
+            return false;
+        }
+        if (typeof prefersReducedMotion === 'function' && prefersReducedMotion()) {
+            return false;
+        }
+        if (document.visibilityState !== 'visible') {
+            return false;
+        }
+        if (!isIntersecting) {
+            return false;
+        }
+        if (!isHomeTabActive()) {
+            return false;
+        }
+        if (!container.isConnected) {
+            return false;
+        }
+        if (isDragging || container.classList.contains('active')) {
+            return false;
+        }
+        if (maxScroll <= 0) {
+            return false;
+        }
+        return true;
+    }
+
+    function step(timestamp) {
+        rafId = null;
+
+        if (!canRun()) {
+            lastTimestamp = null;
             return;
         }
 
-        container.scrollLeft += direction;
-
-        if (
-            container.scrollLeft >=
-            container.scrollWidth - container.clientWidth - 1
-        ) {
-            direction = -1;
-        } else if (container.scrollLeft <= 0) {
-            direction = 1;
+        if (lastTimestamp === null) {
+            lastTimestamp = timestamp;
+            rafId = requestAnimationFrame(step);
+            return;
         }
-    }, 30);
 
-    setTimer(timer);
+        const deltaMs = Math.min(Math.max(timestamp - lastTimestamp, 0), 100);
+        lastTimestamp = timestamp;
+
+        if (deltaMs > 0) {
+            position += direction * deltaMs * HOME_AUTO_SCROLL_PX_PER_MS;
+
+            if (position >= maxScroll) {
+                position = maxScroll;
+                direction = -1;
+            } else if (position <= 0) {
+                position = 0;
+                direction = 1;
+            }
+
+            container.scrollLeft = position;
+        }
+
+        rafId = requestAnimationFrame(step);
+    }
+
+    function syncAnimationState() {
+        if (canRun()) {
+            if (rafId === null) {
+                lastTimestamp = null;
+                rafId = requestAnimationFrame(step);
+            }
+        } else {
+            cancelScheduledFrame();
+        }
+    }
+
+    function refreshBounds() {
+        measureBounds();
+        syncAnimationState();
+    }
+
+    function onVisibilityChange() {
+        syncAnimationState();
+    }
+
+    function onDragStart() {
+        if (stopped) {
+            return;
+        }
+        isDragging = true;
+        cancelScheduledFrame();
+    }
+
+    function onDragEnd() {
+        if (stopped) {
+            return;
+        }
+        isDragging = false;
+        position = clampPosition(container.scrollLeft);
+        // makeScrollable 'active' sınıfını aynı olayda bu dinleyiciden sonra kaldırır; durum sonraki karede okunur.
+        requestAnimationFrame(syncAnimationState);
+    }
+
+    function onScroll() {
+        if (stopped) {
+            return;
+        }
+        const current = container.scrollLeft;
+        if (isDragging || Math.abs(current - position) > 1.5) {
+            position = clampPosition(current);
+        }
+    }
+
+    measureBounds();
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    container.addEventListener('mousedown', onDragStart);
+    container.addEventListener('pointerdown', onDragStart);
+    container.addEventListener('touchstart', onDragStart, { passive: true });
+    container.addEventListener('mouseup', onDragEnd);
+    container.addEventListener('mouseleave', onDragEnd);
+    container.addEventListener('pointerup', onDragEnd);
+    container.addEventListener('pointercancel', onDragEnd);
+    container.addEventListener('touchend', onDragEnd, { passive: true });
+    container.addEventListener('touchcancel', onDragEnd, { passive: true });
+    container.addEventListener('scroll', onScroll, { passive: true });
+
+    if (typeof ResizeObserver === 'function') {
+        resizeObserver = new ResizeObserver(() => {
+            refreshBounds();
+        });
+        resizeObserver.observe(container);
+    }
+
+    if (typeof IntersectionObserver === 'function') {
+        intersectionObserver = new IntersectionObserver(entries => {
+            if (stopped || !entries || entries.length === 0) {
+                return;
+            }
+            const latestEntry = entries[entries.length - 1];
+            isIntersecting = Boolean(latestEntry.isIntersecting);
+            if (isIntersecting && maxScroll <= 0) {
+                measureBounds();
+            }
+            syncAnimationState();
+        });
+        intersectionObserver.observe(container);
+    }
+
+    const controller = {
+        container,
+        refreshBounds,
+        stop() {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
+            cancelScheduledFrame();
+            if (intersectionObserver) {
+                intersectionObserver.disconnect();
+                intersectionObserver = null;
+            }
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+                resizeObserver = null;
+            }
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            container.removeEventListener('mousedown', onDragStart);
+            container.removeEventListener('pointerdown', onDragStart);
+            container.removeEventListener('touchstart', onDragStart);
+            container.removeEventListener('mouseup', onDragEnd);
+            container.removeEventListener('mouseleave', onDragEnd);
+            container.removeEventListener('pointerup', onDragEnd);
+            container.removeEventListener('pointercancel', onDragEnd);
+            container.removeEventListener('touchend', onDragEnd);
+            container.removeEventListener('touchcancel', onDragEnd);
+            container.removeEventListener('scroll', onScroll);
+        }
+    };
+
+    setController(controller);
+    syncAnimationState();
+    return controller;
 }
 
 async function runHomeTasksWithConcurrency(
@@ -1827,8 +2040,8 @@ async function loadTrendingActors(
                         renderedStage1 = true;
                         startHorizontalAutoScroll(
                             container,
-                            timer => { trendingActorsAutoScrollInterval = timer; },
-                            () => trendingActorsAutoScrollInterval
+                            controller => { trendingActorsAutoScrollController = controller; },
+                            () => trendingActorsAutoScrollController
                         );
                         makeScrollable(container);
                     }
@@ -1845,11 +2058,19 @@ async function loadTrendingActors(
             { appendOnly: renderedStage1 }
         );
 
-        startHorizontalAutoScroll(
-            container,
-            timer => { trendingActorsAutoScrollInterval = timer; },
-            () => trendingActorsAutoScrollInterval
-        );
+        if (
+            renderedStage1 &&
+            trendingActorsAutoScrollController &&
+            trendingActorsAutoScrollController.container === container
+        ) {
+            trendingActorsAutoScrollController.refreshBounds();
+        } else {
+            startHorizontalAutoScroll(
+                container,
+                controller => { trendingActorsAutoScrollController = controller; },
+                () => trendingActorsAutoScrollController
+            );
+        }
 
         makeScrollable(
             container
@@ -1872,7 +2093,7 @@ async function loadTrendingActors(
         }
 
         container.innerHTML =
-            "<div style='color:red'>Oyuncular yüklenemedi.</div>";
+            '<div class="status-text-danger">Oyuncular yüklenemedi.</div>';
     }
 }
 
@@ -1964,7 +2185,7 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
         poster;
 
     image.alt =
-        collectionName;
+        '';
 
     image.width = 320;
     image.height = 180;
@@ -1994,7 +2215,7 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
     const title =
         document
             .createElement(
-                'h4'
+                'h3'
             );
 
     title.style.cssText =
@@ -2025,7 +2246,6 @@ function buildCuratedCollectionCard(result, backdropBase, posterBase, index = -1
 
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-label', `${collectionName}, ${parts.length} Film`);
 
     card.append(
         image,
@@ -2200,8 +2420,8 @@ async function loadCuratedCollections(
             container.replaceChildren(fragment);
             startHorizontalAutoScroll(
                 container,
-                timer => { curatedCollectionsAutoScrollInterval = timer; },
-                () => curatedCollectionsAutoScrollInterval
+                controller => { curatedCollectionsAutoScrollController = controller; },
+                () => curatedCollectionsAutoScrollController
             );
             makeScrollable(container);
             return;
@@ -2252,8 +2472,8 @@ async function loadCuratedCollections(
 
         startHorizontalAutoScroll(
             container,
-            timer => { curatedCollectionsAutoScrollInterval = timer; },
-            () => curatedCollectionsAutoScrollInterval
+            controller => { curatedCollectionsAutoScrollController = controller; },
+            () => curatedCollectionsAutoScrollController
         );
 
         makeScrollable(
@@ -2312,6 +2532,9 @@ async function loadCuratedCollections(
 
         if (stage2Fragment.childNodes.length > 0) {
             container.appendChild(stage2Fragment);
+            if (curatedCollectionsAutoScrollController) {
+                curatedCollectionsAutoScrollController.refreshBounds();
+            }
         }
     } catch (error) {
         if (
@@ -2542,7 +2765,7 @@ async function openCollection(
             );
 
         heading.style.cssText =
-            'color:var(--primary-color);' +
+            'color:var(--primary-text);' +
             'font-size:2rem;' +
             'margin-bottom:10px;';
 
@@ -2619,7 +2842,7 @@ async function openCollection(
         }
 
         container.innerHTML =
-            "<div style='color:red'>Hata oluştu.</div>";
+            '<div class="status-text-danger">Hata oluştu.</div>';
     }
 }
 
@@ -2780,8 +3003,8 @@ async function loadSmartRecommendations(
                 }
                 list.innerHTML = `
                     <div class="recommendations-empty-state" style="grid-column: 1 / -1; text-align: center; padding: 30px 15px; color: var(--text-muted);">
-                        <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-color); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
-                        <h4 style="color: var(--text-color); margin-bottom: 8px;">Henüz Yeterli Puanlama Yok</h4>
+                        <i class="fas fa-magic" style="font-size: 2rem; color: var(--primary-text); margin-bottom: 12px; display: block;" aria-hidden="true"></i>
+                        <h3 style="color: var(--text-color); margin-bottom: 8px; font-size: 1rem;">Henüz Yeterli Puanlama Yok</h3>
                         <p style="max-width: 450px; margin: 0 auto; line-height: 1.5;">İzlediğiniz film veya dizilere puan vererek zevkinize özel akıllı önerileri burada görebilirsiniz.</p>
                     </div>
                 `;

@@ -27,6 +27,7 @@ let activeExternalImportAbortController = null;
 let activeExternalImportSession = null;
 let externalImportPreviewCloseTimer = null;
 let activeExternalImportPreviewTrigger = null;
+let externalImportPreviewDismissed = false;
 
 function getImportBaseUrl() {
     return typeof BASE_URL === 'string' && BASE_URL
@@ -1315,6 +1316,13 @@ function hideExternalImportPosterPreview() {
     preview.replaceChildren();
 }
 
+// Escape removes the preview from under a resting pointer; browsers then fire a synthetic
+// mouseenter on the option below it. Ignore hover until the pointer really moves again.
+function dismissExternalImportPosterPreview() {
+    hideExternalImportPosterPreview();
+    externalImportPreviewDismissed = true;
+}
+
 function showExternalImportPosterPreview(candidate, anchorEl) {
     if (typeof document === 'undefined' || !candidate || !anchorEl) return;
     clearExternalImportPosterPreviewCloseTimer();
@@ -1455,7 +1463,14 @@ function renderExternalImportAmbiguousList(session) {
             textSpan.className = 'external-import-candidate-label';
             textSpan.textContent = formatCandidateOptionLabel(cand);
 
-            label.addEventListener('mouseenter', () => showExternalImportPosterPreview(cand, label));
+            label.addEventListener('mouseenter', () => {
+                if (!externalImportPreviewDismissed) showExternalImportPosterPreview(cand, label);
+            });
+            label.addEventListener('mousemove', event => {
+                if (!externalImportPreviewDismissed || (!event.movementX && !event.movementY)) return;
+                externalImportPreviewDismissed = false;
+                showExternalImportPosterPreview(cand, label);
+            });
             label.addEventListener('focusin', () => showExternalImportPosterPreview(cand, label));
             label.addEventListener('mouseleave', scheduleExternalImportPosterPreviewHide);
             label.addEventListener('focusout', event => {
@@ -1619,6 +1634,15 @@ function updateExternalImportProgressUi(done, total, rateWaitSeconds = 0) {
     }
 }
 
+function teardownExternalImportModal() {
+    if (activeExternalImportAbortController) {
+        activeExternalImportAbortController.abort();
+        activeExternalImportAbortController = null;
+    }
+    activeExternalImportSession = null;
+    hideExternalImportPosterPreview();
+}
+
 function openExternalImportModalForProgress() {
     const modal = document.getElementById('external-import-modal');
     const manager = typeof window !== 'undefined' ? window.ModalManager : null;
@@ -1630,7 +1654,7 @@ function openExternalImportModalForProgress() {
     if (previewSec) previewSec.hidden = true;
 
     updateExternalImportProgressUi(0, 1, 0);
-    manager.openModal(modal);
+    manager.openModal(modal, null, { onClose: teardownExternalImportModal });
 }
 
 function closeExternalImportModal(event = null, force = false) {
@@ -1639,12 +1663,7 @@ function closeExternalImportModal(event = null, force = false) {
     if (!modal) return;
     if (!force && event && event.target !== modal) return;
 
-    if (activeExternalImportAbortController) {
-        activeExternalImportAbortController.abort();
-        activeExternalImportAbortController = null;
-    }
-    activeExternalImportSession = null;
-    hideExternalImportPosterPreview();
+    teardownExternalImportModal();
 
     if (typeof manager?.closeModal === 'function') {
         manager.closeModal(modal);

@@ -80,7 +80,7 @@
     <!-- Kendi CSS dosyamız -->
     <link rel="stylesheet" href="/style.css?v=83">
     <!-- Font Awesome (İkonlar için) -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous" media="print" onload="this.media='all'">
+    <link id="font-awesome-stylesheet" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous" media="print">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous"></noscript>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎬</text></svg>">
     <link rel="manifest" href="/manifest.json">
@@ -91,12 +91,11 @@
     <a href="#main-content" class="skip-link">Ana içeriğe atla</a>
 
     <!-- Üst Menü (Navbar) -->
-    <nav class="navbar glass">
+    <nav class="navbar glass" aria-label="Ana gezinme">
         <div
             class="logo"
             style="cursor: pointer;"
-            onclick="navigate('home')"
-            onkeydown="if(event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate('home'); }"
+            data-action="navigate-home"
             role="button"
             tabindex="0"
             aria-label="FilmimNerede ana sayfasına dön"
@@ -104,19 +103,19 @@
         >
             <span class="highlight">Filmim</span>Nerede
         </div>
-        <button type="button" class="menu-toggle" id="mobile-menu" onclick="toggleMobileMenu()" aria-label="Menüyü aç/kapat" aria-expanded="false" aria-controls="nav-links">
+        <button type="button" class="menu-toggle" id="mobile-menu" data-action="toggle-mobile-menu" aria-label="Menüyü aç/kapat" aria-expanded="false" aria-controls="nav-links">
             <span class="bar"></span>
             <span class="bar"></span>
             <span class="bar"></span>
         </button>
         <ul class="nav-links" id="nav-links">
-            <li><a href="/" class="active" onclick="switchTab(event, 'now-playing')">Şu An Vizyonda</a></li>
-            <li><a href="/vizyon" onclick="switchTab(event, 'vizyon')">Yakında Vizyonda</a></li>
-            <li><a href="/nerede-izlerim" onclick="switchTab(event, 'platform')">Nerede İzlerim?</a></li>
-            <li><a href="/profilim" onclick="switchTab(event, 'profile')">Profilim</a></li>
-            <li><a href="/oyunlar" onclick="switchTab(event, 'games')">Oyunlar 🎲</a></li>
-            <li><a href="/imax" onclick="switchTab(event, 'imax')" class="imax-badge">IMAX</a></li>
-            <li><button type="button" class="theme-toggle-btn" onclick="toggleTheme()" id="themeToggleBtn" title="Açık Temaya Geç" aria-label="Açık Temaya Geç" aria-pressed="false"><i class="fas fa-sun" aria-hidden="true"></i></button></li>
+            <li><a href="/" class="active" aria-current="page" data-action="switch-tab" data-tab="now-playing">Şu An Vizyonda</a></li>
+            <li><a href="/vizyon" data-action="switch-tab" data-tab="vizyon">Yakında Vizyonda</a></li>
+            <li><a href="/nerede-izlerim" data-action="switch-tab" data-tab="platform">Nerede İzlerim?</a></li>
+            <li><a href="/profilim" data-action="switch-tab" data-tab="profile">Profilim</a></li>
+            <li><a href="/oyunlar" data-action="switch-tab" data-tab="games">Oyunlar 🎲</a></li>
+            <li><a href="/imax" data-action="switch-tab" data-tab="imax" class="imax-badge">IMAX</a></li>
+            <li><button type="button" class="theme-toggle-btn" data-action="toggle-theme" id="themeToggleBtn" title="Açık Temaya Geç" aria-label="Açık Temaya Geç" aria-pressed="false"><i class="fas fa-sun" aria-hidden="true"></i></button></li>
         </ul>
     </nav>
 
@@ -146,7 +145,7 @@
             </div>
                 <div class="city-selector-wrapper">
                     <i class="fas fa-map-marker-alt location-icon" aria-hidden="true"></i>
-                    <select id="citySelect" class="premium-city-select" onchange="updateCity()" aria-label="Şehir Seçin">
+                    <select id="citySelect" class="premium-city-select" data-change-action="update-city" aria-label="Şehir Seçin">
                         <option value="" disabled selected>Şehrinizi Seçin...</option>
                         <option value="adana">Adana</option>
                         <option value="adiyaman">Adıyaman</option>
@@ -231,7 +230,6 @@
                         <option value="duzce">Düzce</option>
                     </select>
                 </div>
-            </div>
             
             <div id="now-playing-grid" class="movie-grid">
                 <div class="movie-card skeleton-card" aria-hidden="true">
@@ -306,7 +304,7 @@
         <!-- SEKTME 2: Yakında Vizyonda -->
         <section id="vizyon" class="tab-content">
             <div class="section-header">
-                <h2>Yakında Türkiye'de Vizyona Girecek Filmler</h2>
+                <h1>Yakında Türkiye'de Vizyona Girecek Filmler</h1>
                 <p>Sinemalara gelmesi beklenen en güncel yapımlar.</p>
             </div>
             
@@ -365,96 +363,96 @@
         <!-- SEKTME 3: Nerede İzlerim (Yayıncılar) -->
         <section id="platform" class="tab-content">
             <div class="section-header">
-                <h2>Film & Dizi Arama Motoru</h2>
+                <h1>Film & Dizi Arama Motoru</h1>
                 <p>Türkiye'de (Netflix, Amazon Prime Video, Disney+, HBO Max (eski BluTV), MUBI, TOD TV, TV+, tabii, Exxen, puhutv) nerede yayınlandığını bulun.</p>
             </div>
             <div id="top10-section" style="display:none; margin-bottom: 30px;">
-                <h3 style="color: var(--text-color); margin-bottom: 10px; padding-left: 10px; border-left: 4px solid var(--accent-color);">🔥 Top 10 Bu Hafta</h3>
+                <h2 style="color: var(--text-color); margin-bottom: 10px; padding-left: 10px; border-left: 4px solid var(--accent-color);">🔥 Top 10 Bu Hafta</h2>
                 <div id="top10-grid" class="collection-list"></div>
             </div>
 
             <div class="search-box">
-                <input type="text" id="searchInput" placeholder="Film, Dizi veya Oyuncu adı girin (Örn: timothée chalamet)..." onkeyup="handleSearchInput(event)" onkeypress="if(event.key === 'Enter') searchMovie(true)" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="autocomplete-box" aria-label="Film, Dizi veya Oyuncu Ara">
+                <input type="text" id="searchInput" placeholder="Film, Dizi veya Oyuncu adı girin (Örn: timothée chalamet)..." data-keyup-action="search-input" data-enter-action="search-movie" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="autocomplete-box" aria-label="Film, Dizi veya Oyuncu Ara">
                 <div id="autocomplete-box" class="autocomplete-suggestions" role="listbox" aria-label="Arama önerileri"></div>
-                <button type="button" class="search-submit-btn" onclick="searchMovie(true)" aria-label="Film veya Dizi Ara">Ara</button>
-                <button type="button" id="surprise-btn" onclick="surpriseMe()" title="Rastgele Film Öner (Sürpriz Yap!)" aria-label="Rastgele Film Öner (Sürpriz Yap!)"><i class="fas fa-dice" aria-hidden="true"></i></button>
+                <button type="button" class="search-submit-btn" data-action="search-movie" aria-label="Film veya Dizi Ara">Ara</button>
+                <button type="button" id="surprise-btn" data-action="surprise-me" title="Rastgele Film Öner (Sürpriz Yap!)" aria-label="Rastgele Film Öner (Sürpriz Yap!)"><i class="fas fa-dice" aria-hidden="true"></i></button>
             </div>
 
             
             <div class="platform-controls-row">
                 <div class="platform-filters glass">
                     <div id="platform-selection-area">
-                        <h3 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Veya Doğrudan Platform Seçin</h3>
-                        <div class="provider-logos-filter">
-                            <button type="button" class="provider-filter-btn" id="btn-prov-8" onclick="handlePlatformButtonClick(8)" title="Netflix" aria-label="Netflix">
+                        <h2 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Veya Doğrudan Platform Seçin</h2>
+                        <div class="provider-logos-filter" role="group" aria-label="Platform filtresi">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-8" data-action="platform-provider" data-provider-id="8" title="Netflix" aria-label="Netflix" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg" alt="Netflix" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-119" onclick="handlePlatformButtonClick(119)" title="Amazon Prime" aria-label="Amazon Prime">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-119" data-action="platform-provider" data-provider-id="119" title="Amazon Prime" aria-label="Amazon Prime" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/pvske1MyAoymrs5bguRfVqYiM9a.jpg" alt="Amazon Prime" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-337" onclick="handlePlatformButtonClick(337)" title="Disney+" aria-label="Disney+">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-337" data-action="platform-provider" data-provider-id="337" title="Disney+" aria-label="Disney+" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/97yvRBw1GzX7fXprcF80er19ot.jpg" alt="Disney+" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1899" onclick="handlePlatformButtonClick(1899)" title="HBO Max" aria-label="HBO Max">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1899" data-action="platform-provider" data-provider-id="1899" title="HBO Max" aria-label="HBO Max" aria-pressed="false">
                                 <img src="https://upload.wikimedia.org/wikipedia/commons/1/17/HBO_Max_Logo.svg" style="background:#000; object-fit:contain; padding:5px;" alt="HBO Max" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-11" onclick="handlePlatformButtonClick(11)" title="MUBI" aria-label="MUBI">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-11" data-action="platform-provider" data-provider-id="11" title="MUBI" aria-label="MUBI" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/k7iSlvgWzZuO4zU5PcBjhABMuia.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1826" onclick="handlePlatformButtonClick(1826)" title="TOD TV" aria-label="TOD TV">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1826" data-action="platform-provider" data-provider-id="1826" title="TOD TV" aria-label="TOD TV" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/d67wyFHwK84A0vC7PslzaMqYGif.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1904" onclick="handlePlatformButtonClick(1904)" title="TV+" aria-label="TV+">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1904" data-action="platform-provider" data-provider-id="1904" title="TV+" aria-label="TV+" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/ck9ropbn6okqSdtgxGkkvMMgtSe.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-2235" onclick="handlePlatformButtonClick(2235)" title="tabii" aria-label="tabii">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-2235" data-action="platform-provider" data-provider-id="2235" title="tabii" aria-label="tabii" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/8OIs6ZVYbS3auTiW6cWsXE5LTX.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-1791" onclick="handlePlatformButtonClick(1791)" title="Exxen" aria-label="Exxen">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-1791" data-action="platform-provider" data-provider-id="1791" title="Exxen" aria-label="Exxen" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/4CzzpXkWljs4o3IugWKtS9fWeu.png" alt="" width="60" height="60" loading="lazy">
                             </button>
-                            <button type="button" class="provider-filter-btn" id="btn-prov-342" onclick="handlePlatformButtonClick(342)" title="puhutv" aria-label="puhutv">
+                            <button type="button" class="provider-filter-btn" id="btn-prov-342" data-action="platform-provider" data-provider-id="342" title="puhutv" aria-label="puhutv" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w154/x6YrA73boPbd9XugZFRSzr0ZZ9o.png" alt="" width="60" height="60" loading="lazy">
                             </button>
                         </div>
                         <div class="my-platforms-bar">
-                            <button type="button" id="my-platforms-toggle-btn" class="my-platforms-toggle-btn" onclick="toggleMyPlatformsFilter()" aria-pressed="false">
+                            <button type="button" id="my-platforms-toggle-btn" class="my-platforms-toggle-btn" data-action="toggle-my-platforms-filter" aria-pressed="false">
                                 Sadece Aboneliklerim <span id="my-platforms-count-badge" class="my-platforms-count-badge">0</span>
                             </button>
-                            <button type="button" id="my-platforms-edit-btn" class="my-platforms-edit-btn" onclick="toggleMyPlatformsPicker()" aria-expanded="false" aria-controls="my-platforms-picker">
+                            <button type="button" id="my-platforms-edit-btn" class="my-platforms-edit-btn" data-action="toggle-my-platforms-picker" aria-expanded="false" aria-controls="my-platforms-picker">
                                 Aboneliklerimi Seç
                             </button>
                         </div>
                         <div id="my-platforms-picker" class="my-platforms-picker" hidden>
                             <p>Abone olduğunuz platformları seçin.</p>
-                            <button type="button" class="my-platform-chip" data-provider-id="8" onclick="toggleSubscribedProvider(8)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="8" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg" alt="" width="24" height="24" loading="lazy"> Netflix
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="119" onclick="toggleSubscribedProvider(119)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="119" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/pvske1MyAoymrs5bguRfVqYiM9a.jpg" alt="" width="24" height="24" loading="lazy"> Amazon Prime
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="337" onclick="toggleSubscribedProvider(337)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="337" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/97yvRBw1GzX7fXprcF80er19ot.jpg" alt="" width="24" height="24" loading="lazy"> Disney+
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="1899" onclick="toggleSubscribedProvider(1899)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="1899" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/jbe4gVSfRlbPTdESXhEKpornsfu.jpg" alt="" width="24" height="24" loading="lazy"> HBO Max
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="11" onclick="toggleSubscribedProvider(11)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="11" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/k7iSlvgWzZuO4zU5PcBjhABMuia.png" alt="" width="24" height="24" loading="lazy"> MUBI
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="1826" onclick="toggleSubscribedProvider(1826)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="1826" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/d67wyFHwK84A0vC7PslzaMqYGif.png" alt="" width="24" height="24" loading="lazy"> TOD TV
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="1904" onclick="toggleSubscribedProvider(1904)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="1904" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/ck9ropbn6okqSdtgxGkkvMMgtSe.png" alt="" width="24" height="24" loading="lazy"> TV+
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="2235" onclick="toggleSubscribedProvider(2235)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="2235" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/8OIs6ZVYbS3auTiW6cWsXE5LTX.png" alt="" width="24" height="24" loading="lazy"> tabii
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="1791" onclick="toggleSubscribedProvider(1791)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="1791" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/4CzzpXkWljs4o3IugWKtS9fWeu.png" alt="" width="24" height="24" loading="lazy"> Exxen
                             </button>
-                            <button type="button" class="my-platform-chip" data-provider-id="342" onclick="toggleSubscribedProvider(342)" aria-pressed="false">
+                            <button type="button" class="my-platform-chip" data-action="toggle-subscribed-provider" data-provider-id="342" aria-pressed="false">
                                 <img src="https://image.tmdb.org/t/p/w92/x6YrA73boPbd9XugZFRSzr0ZZ9o.png" alt="" width="24" height="24" loading="lazy"> puhutv
                             </button>
                         </div>
@@ -463,15 +461,14 @@
                 
                 
     <div class="filter-toggle-container glass">
-        <button type="button" id="advanced-toggle-btn" onclick="toggleAdvancedSearch()" class="action-btn" aria-expanded="false" aria-controls="advanced-search-panel"><i class="fas fa-sliders-h" aria-hidden="true"></i> Gelişmiş Filtreler</button>
+        <button type="button" id="advanced-toggle-btn" data-action="toggle-advanced-search" class="action-btn" aria-expanded="false" aria-controls="advanced-search-panel"><i class="fas fa-sliders-h" aria-hidden="true"></i> Gelişmiş Filtreler</button>
         <div class="view-mode-controls">
-            <button type="button" onclick="switchViewMode('grid')" id="viewGridBtn" class="action-btn active" aria-label="Izgara görünümü" aria-pressed="true"><i class="fas fa-th" aria-hidden="true"></i></button>
-            <button type="button" onclick="switchViewMode('list')" id="viewListBtn" class="action-btn" aria-label="Liste görünümü" aria-pressed="false"><i class="fas fa-list" aria-hidden="true"></i></button>
+            <button type="button" data-action="switch-view-mode" data-view-mode="grid" id="viewGridBtn" class="action-btn active" aria-label="Izgara görünümü" aria-pressed="true"><i class="fas fa-th" aria-hidden="true"></i></button>
+            <button type="button" data-action="switch-view-mode" data-view-mode="list" id="viewListBtn" class="action-btn" aria-label="Liste görünümü" aria-pressed="false"><i class="fas fa-list" aria-hidden="true"></i></button>
         </div>
     </div>
     
                 </div>
-            </div>
             
             <div id="active-filter-chips" class="active-filter-chips" role="group" aria-label="Aktif filtreler" hidden></div>
 
@@ -480,7 +477,7 @@
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <button id="loadMoreBtn" onclick="loadMoreResults()" class="action-btn btn-trailer" style="display: none; padding: 10px 30px; font-size: 1.1rem; border-radius: 30px; box-shadow: 0 5px 15px rgba(229, 9, 20, 0.4);">Daha Fazla Göster</button>
+                <button id="loadMoreBtn" data-action="load-more-results" class="action-btn btn-trailer" style="display: none; padding: 10px 30px; font-size: 1.1rem; border-radius: 30px; box-shadow: 0 5px 15px rgba(229, 9, 20, 0.4);">Daha Fazla Göster</button>
                 <div id="infinite-spinner" style="display: none; text-align: center; width: 100%; padding: 20px; color: var(--text-muted);">
                     <i class="fas fa-spinner fa-spin fa-2x"></i>
                 </div>
@@ -491,7 +488,7 @@
         
         <section id="profile" class="tab-content">
             <div class="section-header">
-                <h2>Profilim</h2>
+                <h1>Profilim</h1>
                 <p>Sinema istatistikleriniz, listeleriniz ve favori oyuncularınız.</p>
             </div>
             
@@ -502,7 +499,7 @@
             <section id="profile-cinema-report" class="cinema-report glass" aria-labelledby="cinema-report-title">
                 <div class="cinema-report-header">
                     <div class="cinema-report-heading">
-                        <h3 id="cinema-report-title"><i class="fas fa-chart-bar" aria-hidden="true"></i> Sinema Karnem</h3>
+                        <h2 id="cinema-report-title"><i class="fas fa-chart-bar" aria-hidden="true"></i> Sinema Karnem</h2>
                         <p id="cinema-report-summary" class="cinema-report-summary"></p>
                     </div>
                     <button type="button" id="cinema-report-toggle-btn" class="cinema-report-toggle-btn" aria-expanded="false" aria-controls="cinema-report-body" hidden>
@@ -516,7 +513,7 @@
             <section class="profile-data-bar glass" aria-labelledby="profile-backup-title">
                 <div class="profile-data-bar-main">
                     <div class="profile-data-bar-heading">
-                        <h3 id="profile-backup-title"><i class="fas fa-database" aria-hidden="true"></i> Veri Yönetimi</h3>
+                        <h2 id="profile-backup-title"><i class="fas fa-database" aria-hidden="true"></i> Veri Yönetimi</h2>
                         <details class="profile-data-help">
                             <summary><i class="fas fa-info-circle" aria-hidden="true"></i> Bilgi</summary>
                             <div class="profile-data-help-body">
@@ -546,7 +543,7 @@
                             <button type="button" id="profile-import-btn" class="profile-backup-btn secondary">
                                 <i class="fas fa-file-import" aria-hidden="true"></i> Yedeği Geri Yükle
                             </button>
-                            <button type="button" id="profile-sync-open-btn" class="profile-backup-btn secondary" onclick="openProfileSyncModal()">
+                            <button type="button" id="profile-sync-open-btn" class="profile-backup-btn secondary" data-action="open-profile-sync-modal">
                                 <i class="fas fa-sync-alt" aria-hidden="true"></i> Cihaz Aktarımı (Kod)
                             </button>
                         </div>
@@ -566,12 +563,12 @@
             
             
                     <div class="profile-tabs glass-nav" role="tablist" aria-label="Profil Sekmeleri">
-                <button type="button" class="profile-tab-btn active" role="tab" id="tab-profile-watchlist" aria-controls="profile-watchlist" aria-selected="true" tabindex="0" onclick="switchProfileTab('profile-watchlist', this)">İzleme Listesi</button>
-                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-tv-tracker" aria-controls="profile-tv-tracker" aria-selected="false" tabindex="-1" onclick="switchProfileTab('profile-tv-tracker', this)"><i class="fas fa-tv" aria-hidden="true"></i> Dizi Takibim</button>
-                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-shared-lists" aria-controls="profile-shared-lists" aria-selected="false" tabindex="-1" onclick="switchProfileTab('profile-shared-lists', this)"><i class="fas fa-list-ul" aria-hidden="true"></i> Seçkilerim</button>
-                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-rated" aria-controls="profile-rated" aria-selected="false" tabindex="-1" onclick="switchProfileTab('profile-rated', this)">Puanladıklarım</button>
-                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-fav-actors" aria-controls="profile-fav-actors" aria-selected="false" tabindex="-1" onclick="switchProfileTab('profile-fav-actors', this)">Favori Oyuncularım</button>
-                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-smart-recs" aria-controls="profile-smart-recs" aria-selected="false" tabindex="-1" onclick="switchProfileTab('profile-smart-recs', this)"><i class="fas fa-magic" aria-hidden="true"></i> Sizin İçin Öneriler</button>
+                <button type="button" class="profile-tab-btn active" role="tab" id="tab-profile-watchlist" aria-controls="profile-watchlist" aria-selected="true" tabindex="0" data-action="switch-profile-tab" data-profile-tab="profile-watchlist">İzleme Listesi</button>
+                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-tv-tracker" aria-controls="profile-tv-tracker" aria-selected="false" tabindex="-1" data-action="switch-profile-tab" data-profile-tab="profile-tv-tracker"><i class="fas fa-tv" aria-hidden="true"></i> Dizi Takibim</button>
+                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-shared-lists" aria-controls="profile-shared-lists" aria-selected="false" tabindex="-1" data-action="switch-profile-tab" data-profile-tab="profile-shared-lists"><i class="fas fa-list-ul" aria-hidden="true"></i> Seçkilerim</button>
+                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-rated" aria-controls="profile-rated" aria-selected="false" tabindex="-1" data-action="switch-profile-tab" data-profile-tab="profile-rated">Puanladıklarım</button>
+                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-fav-actors" aria-controls="profile-fav-actors" aria-selected="false" tabindex="-1" data-action="switch-profile-tab" data-profile-tab="profile-fav-actors">Favori Oyuncularım</button>
+                <button type="button" class="profile-tab-btn" role="tab" id="tab-profile-smart-recs" aria-controls="profile-smart-recs" aria-selected="false" tabindex="-1" data-action="switch-profile-tab" data-profile-tab="profile-smart-recs"><i class="fas fa-magic" aria-hidden="true"></i> Sizin İçin Öneriler</button>
             </div>
 
             <div id="profile-watchlist" class="profile-tab-content active-tab" role="tabpanel" aria-labelledby="tab-profile-watchlist" tabindex="0">
@@ -581,13 +578,13 @@
                         <span>İzleme listeni veya özel bir seçkiyi tek linkle arkadaşlarınla paylaş.</span>
                     </div>
                     <div class="watchlist-share-actions">
-                        <button type="button" id="share-watchlist-quick-btn" class="action-btn watchlist-share-btn" onclick="shareWatchlistQuick()">
+                        <button type="button" id="share-watchlist-quick-btn" class="action-btn watchlist-share-btn" data-action="share-watchlist-quick">
                             <i class="fas fa-share-alt" aria-hidden="true"></i> Listemi Linkle Paylaş
                         </button>
-                        <button type="button" id="open-share-builder-btn" class="action-btn watchlist-share-btn secondary" onclick="openShareListBuilder()">
+                        <button type="button" id="open-share-builder-btn" class="action-btn watchlist-share-btn secondary" data-action="open-share-list-builder">
                             <i class="fas fa-list-ul" aria-hidden="true"></i> Özel Seçki Oluştur
                         </button>
-                        <button type="button" id="watchlist-pick-random-btn" class="action-btn watchlist-share-btn secondary" onclick="pickRandomFromWatchlist()">
+                        <button type="button" id="watchlist-pick-random-btn" class="action-btn watchlist-share-btn secondary" data-action="pick-random-from-watchlist">
                             <i class="fas fa-dice" aria-hidden="true"></i> Listemden Rastgele Seç
                         </button>
                     </div>
@@ -652,7 +649,7 @@
                         <strong>Kayıtlı Seçkilerim</strong>
                         <span>Oluşturduğun veya profiline kaydettiğin seçkilere buradan tekrar ulaşabilir, düzenleyebilir ve paylaşabilirsin.</span>
                     </div>
-                    <button type="button" id="saved-lists-create-btn" class="action-btn watchlist-share-btn" onclick="openShareListBuilder()">
+                    <button type="button" id="saved-lists-create-btn" class="action-btn watchlist-share-btn" data-action="open-share-list-builder">
                         <i class="fas fa-plus" aria-hidden="true"></i> Yeni Seçki Oluştur
                     </button>
                     <div id="saved-lists-status" class="watchlist-share-status" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -698,16 +695,11 @@
             
             <div id="profile-smart-recs" class="profile-tab-content" role="tabpanel" aria-labelledby="tab-profile-smart-recs" tabindex="0" hidden>
                 <div id="smart-recommendations-section">
-                    <h3 style="margin-top: 20px; color:var(--text-color);">Puanladıklarınıza Göre Sizin İçin Öneriler</h3>
+                    <h2 style="margin-top: 20px; color:var(--text-color);">Puanladıklarınıza Göre Sizin İçin Öneriler</h2>
                     <div id="smart-recommendations-list" class="profile-movie-grid">
                         <span style="color:var(--text-muted); font-size:0.9rem;">Öneriler yükleniyor...</span>
                     </div>
                 </div>
-            </div>
-                </div>
-                
-            
-
             </div>
         
         </section>
@@ -716,21 +708,22 @@
         <!-- SEKTME 6: Oyunlar -->
         <section id="games" class="tab-content" style="padding-top:40px;">
             <div class="section-header" style="text-align: center; margin-bottom: 20px;">
-                <h2>Eğlence & Araçlar 🎲</h2>
+                <h1>Eğlence & Araçlar 🎲</h1>
+                <h2 class="sr-only">Oyun ve Araç Sekmeleri</h2>
                 <div class="games-tabs" role="tablist" aria-label="Oyun Sekmeleri" style="display: flex; justify-content: center; gap: 15px; margin-top: 15px;">
-                    <button type="button" class="segment-btn active" role="tab" id="tab-poster-game" aria-controls="poster-game-tab" aria-selected="true" tabindex="0" onclick="switchGameTab('poster-game', this)">Afiş Oyunu</button>
-                    <button type="button" class="segment-btn" role="tab" id="tab-common-actor" aria-controls="common-actor-tab" aria-selected="false" tabindex="-1" onclick="switchGameTab('common-actor', this)">Ortak Oyuncu Aracı</button>
+                    <button type="button" class="segment-btn active" role="tab" id="tab-poster-game" aria-controls="poster-game-tab" aria-selected="true" tabindex="0" data-action="switch-game-tab" data-game-tab="poster-game">Afiş Oyunu</button>
+                    <button type="button" class="segment-btn" role="tab" id="tab-common-actor" aria-controls="common-actor-tab" aria-selected="false" tabindex="-1" data-action="switch-game-tab" data-game-tab="common-actor">Ortak Oyuncu Aracı</button>
                 </div>
             </div>
             
             <div id="poster-game-tab" class="game-tab-content" role="tabpanel" aria-labelledby="tab-poster-game" tabindex="0">
                 <div style="display:flex; justify-content:center; gap:20px; flex-wrap:wrap; margin-bottom:30px;">
                     <div class="glass" style="max-width: 600px; width: 100%; padding: 20px; border-radius: 20px; text-align: center;" id="game-main-box">
-                        <h3 style="margin-bottom: 20px; color: var(--primary-color);">🎲 Afişten Film Tahmin Oyunu</h3>
+                        <h3 style="margin-bottom: 20px; color: var(--primary-text);">🎲 Afişten Film Tahmin Oyunu</h3>
                         
                         <div id="game-score-board" style="display:none; justify-content:center; gap:20px; margin-bottom:15px; font-size:1.1rem; font-weight:bold;">
-                            <div style="color:#4CAF50;"><i class="fas fa-check-circle"></i> Doğru: <span id="game-score-correct">0</span></div>
-                            <div style="color:#F44336;"><i class="fas fa-times-circle"></i> Yanlış: <span id="game-score-wrong">0</span></div>
+                            <div class="game-score-correct"><i class="fas fa-check-circle"></i> Doğru: <span id="game-score-correct">0</span></div>
+                            <div class="game-score-wrong"><i class="fas fa-times-circle"></i> Yanlış: <span id="game-score-wrong">0</span></div>
                         </div>
                         
                         <div id="game-loading" style="display:none; color:var(--text-muted); margin-bottom:20px;">
@@ -739,7 +732,9 @@
                         
                         <div id="game-container" style="display:none; text-align:center;">
                             <div class="game-poster-wrapper" style="position: relative; margin: 0 auto;">
-                                <img id="game-poster" src="/assets/placeholder.svg" class="game-poster-img" alt="Film Afişi" loading="lazy">
+                                <button type="button" id="game-poster-btn" class="game-poster-btn" disabled aria-label="Film afişi tahmin edilene kadar kilitli">
+                                    <img id="game-poster" src="/assets/placeholder.svg" class="game-poster-img" alt="Film Afişi" loading="lazy">
+                                </button>
                             </div>
                             
                             <div id="game-clues" class="game-clues-container">
@@ -751,34 +746,34 @@
                             
                             <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 15px;">
                                 <div id="game-result" style="font-size: 1.5rem; font-weight: bold; min-height:35px; text-align:center;"></div>
-                                <button type="button" id="game-next-btn" onclick="event.stopPropagation(); startNewGame()" class="action-btn game-next-action-btn" aria-label="Sonraki Soru" style="display:none;">
+                                <button type="button" id="game-next-btn" data-action="start-new-game" data-stop-propagation="true" class="action-btn game-next-action-btn" aria-label="Sonraki Soru" style="display:none;">
                                     <span>Sonraki Soru</span> <i class="fas fa-arrow-right" aria-hidden="true"></i>
                                 </button>
                             </div>
                         </div>
                         
-                        <button type="button" id="game-start-btn" onclick="startNewGame()" class="action-btn" style="padding: 15px 40px; font-size: 1.2rem; border-radius: 30px; background: linear-gradient(135deg, var(--primary-color), var(--accent-color)); color: white; border:none; cursor:pointer; box-shadow: 0 5px 15px rgba(229,9,20,0.4); margin: 0 auto; display: block;">Oyuna Başla</button>
+                        <button type="button" id="game-start-btn" data-action="start-new-game" class="action-btn" style="padding: 15px 40px; font-size: 1.2rem; border-radius: 30px; background: linear-gradient(135deg, var(--primary-fill), var(--accent-fill)); color: #ffffff; border:none; cursor:pointer; box-shadow: 0 5px 15px rgba(229,9,20,0.4); margin: 0 auto; display: block;">Oyuna Başla</button>
                     </div>
                 </div>
             </div>
             
             <div id="common-actor-tab" class="game-tab-content" role="tabpanel" aria-labelledby="tab-common-actor" tabindex="0" style="display: none;" hidden>
                 <div class="glass common-actor-panel">
-                    <h2 style="font-size: 2rem; margin-bottom: 15px;"><i class="fas fa-users" aria-hidden="true"></i> Ortak Oyuncu Aracı</h2>
+                    <h3 style="font-size: 2rem; margin-bottom: 15px;"><i class="fas fa-users" aria-hidden="true"></i> Ortak Oyuncu Aracı</h3>
                     <p style="color: var(--text-muted); margin-bottom: 25px; font-size: 1.1rem;">İki oyuncunun birlikte rol aldığı filmleri bulun!</p>
                     <div class="common-actor-inputs-row">
                         <div class="common-actor-input-wrap">
-                            <input type="text" id="actor1-input" class="premium-search-input" placeholder="1. Oyuncu Adı..." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="actor1-autocomplete" aria-label="1. Oyuncu Adı" onkeyup="handleActorAutocomplete(event, 1)" autocomplete="off">
+                            <input type="text" id="actor1-input" class="premium-search-input" placeholder="1. Oyuncu Adı..." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="actor1-autocomplete" aria-label="1. Oyuncu Adı" data-keyup-action="actor-autocomplete" data-actor-slot="1" autocomplete="off">
                             <div id="actor1-autocomplete" class="autocomplete-suggestions" role="listbox" aria-label="1. Oyuncu Önerileri" style="text-align: left; max-height: 250px; overflow-y: auto;"></div>
                         </div>
                         <div class="common-actor-input-wrap">
-                            <input type="text" id="actor2-input" class="premium-search-input" placeholder="2. Oyuncu Adı..." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="actor2-autocomplete" aria-label="2. Oyuncu Adı" onkeyup="handleActorAutocomplete(event, 2)" autocomplete="off">
+                            <input type="text" id="actor2-input" class="premium-search-input" placeholder="2. Oyuncu Adı..." role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox" aria-controls="actor2-autocomplete" aria-label="2. Oyuncu Adı" data-keyup-action="actor-autocomplete" data-actor-slot="2" autocomplete="off">
                             <div id="actor2-autocomplete" class="autocomplete-suggestions" role="listbox" aria-label="2. Oyuncu Önerileri" style="text-align: left; max-height: 250px; overflow-y: auto;"></div>
                         </div>
-                        <button type="button" onclick="findCommonMovies()" class="action-btn common-actor-find-btn">Bul</button>
+                        <button type="button" data-action="find-common-movies" class="action-btn common-actor-find-btn">Bul</button>
                     </div>
                     <div id="common-movies-result" style="margin-top: 30px; display:none;">
-                        <h3 style="margin-bottom:15px; color:var(--accent-color);">Ortak Filmler</h3>
+                        <h3 style="margin-bottom:15px; color:var(--accent-text);">Ortak Filmler</h3>
                         <div id="common-movies-grid" class="profile-movie-grid common-movies-grid"></div>
                     </div>
                 </div>
@@ -788,8 +783,8 @@
         <!-- SEKTME 7: IMAX Rehberi -->
         <section id="imax" class="tab-content">
             <div class="section-header">
-                <h2>Türkiye IMAX Salonları</h2>
-                <p>Türkiye'deki gerçek ve devasa IMAX perdelerinin bulunduğu iller. Harita üzerindeki noktalara tıklayabilir veya aşağıdaki salon listesini inceleyebilirsiniz.</p>
+                <h1>Türkiye IMAX Salonları</h1>
+                <p>Türkiye'deki gerçek ve devasa IMAX perdelerinin bulunduğu iller. Aşağıdaki şehir kartlarını ve özet tabloyu inceleyerek tüm salonları görebilirsiniz.</p>
                 <p class="imax-direct-answer">Türkiye'deki 11 IMAX salonu İstanbul, Ankara, İzmir, Bursa ve Adana'nın beş büyük kentinde bulunur. Kentlerdeki dağılım sırasıyla 5, 3, 1, 1 ve 1 salon şeklindedir. 4 IMAX Lazer, 7 Dijital IMAX teknolojisi sunan bu salonları ücretsiz karşılaştırabilir, ilçelerini ve sinema seçeneklerini inceleyebilirsiniz.</p>
             </div>
             
@@ -891,7 +886,7 @@
             <div class="imax-geo-section">
                 <h2>Türkiye'de Kaç Tane IMAX Salonu Var?</h2>
                 <p>Türkiye'de toplam 11 IMAX salonu bulunur: 5'i İstanbul'da, 3'ü Ankara'da, 1'i İzmir'de, 1'i Bursa'da ve 1'i Adana'dadır.</p>
-                <div class="imax-table-wrapper">
+                <div class="imax-table-wrapper" tabindex="0" role="region" aria-label="Türkiye IMAX salonları özet tablosu">
                     <table class="imax-summary-table">
                         <caption>Türkiye'deki 11 IMAX Salonunun İl, Sinema, İlçe ve Teknoloji Bilgileri</caption>
                         <thead>
@@ -935,24 +930,24 @@
             <div class="shared-list-header glass">
                 <div class="shared-list-heading">
                     <span class="shared-list-kicker"><i class="fas fa-link" aria-hidden="true"></i> Paylaşılan Seçki</span>
-                    <h2 id="shared-list-title">Paylaşılan Film &amp; Dizi Seçkisi</h2>
+                    <h1 id="shared-list-title">Paylaşılan Film &amp; Dizi Seçkisi</h1>
                     <p id="shared-list-subtitle" class="shared-list-subtitle"></p>
                     <p id="shared-list-notice" class="shared-list-notice" role="status" aria-live="polite" hidden></p>
                 </div>
                 <div class="shared-list-actions" id="shared-list-actions" hidden>
-                    <button type="button" id="shared-list-add-all-btn" class="action-btn shared-list-btn primary" onclick="addSharedListToWatchlist()">
+                    <button type="button" id="shared-list-add-all-btn" class="action-btn shared-list-btn primary" data-action="add-shared-list-to-watchlist">
                         <i class="fas fa-heart" aria-hidden="true"></i> Tümünü Listeme Ekle
                     </button>
-                    <button type="button" id="shared-list-pick-random-btn" class="action-btn shared-list-btn accent" onclick="pickRandomFromSharedList()">
+                    <button type="button" id="shared-list-pick-random-btn" class="action-btn shared-list-btn accent" data-action="pick-random-from-shared-list">
                         <i class="fas fa-random" aria-hidden="true"></i> Rastgele Birini Seç
                     </button>
-                    <button type="button" id="shared-list-copy-btn" class="action-btn shared-list-btn" onclick="copyCurrentSharedListLink()">
+                    <button type="button" id="shared-list-copy-btn" class="action-btn shared-list-btn" data-action="copy-current-shared-list-link">
                         <i class="fas fa-copy" aria-hidden="true"></i> Linki Kopyala
                     </button>
-                    <button type="button" id="shared-list-clone-btn" class="action-btn shared-list-btn" onclick="openShareListBuilderFromCurrent()">
+                    <button type="button" id="shared-list-clone-btn" class="action-btn shared-list-btn" data-action="open-share-list-builder-from-current">
                         <i class="fas fa-edit" aria-hidden="true"></i> Kopyalayıp Düzenle
                     </button>
-                    <button type="button" id="shared-list-save-btn" class="action-btn shared-list-btn" onclick="saveCurrentSharedListToProfile()" aria-pressed="false">
+                    <button type="button" id="shared-list-save-btn" class="action-btn shared-list-btn" data-action="save-current-shared-list-to-profile" aria-pressed="false">
                         <i class="fas fa-bookmark" aria-hidden="true"></i> Profilime Kaydet
                     </button>
                 </div>
@@ -963,9 +958,9 @@
 
         <section id="not-found" class="tab-content not-found-section" aria-labelledby="not-found-title">
             <div class="not-found-card glass">
-                <h2 id="not-found-title">Sayfa Bulunamadı (404)</h2>
+                <h1 id="not-found-title">Sayfa Bulunamadı (404)</h1>
                 <p>Aradığınız sayfa mevcut değil veya taşınmış olabilir. Ana sayfadan vizyondaki filmlere ve dijital platform rehberine dönebilirsiniz.</p>
-                <a href="/" class="action-btn btn-buy-ticket not-found-home-btn" onclick="switchTab(event, 'now-playing')">
+                <a href="/" class="action-btn btn-buy-ticket not-found-home-btn" data-action="switch-tab" data-tab="now-playing">
                     <i class="fas fa-home" aria-hidden="true"></i> Ana Sayfaya Dön
                 </a>
             </div>
@@ -979,13 +974,13 @@
     </footer>
 
     <!-- Fragman Penceresi (Modal) -->
-    <div id="trailer-modal" class="modal" onclick="closeTrailer(event)" role="dialog" aria-modal="true" aria-label="Fragman" aria-hidden="true">
+    <div id="trailer-modal" class="modal" data-backdrop-close="trailer" role="dialog" aria-modal="true" aria-label="Fragman" aria-hidden="true">
         <div class="modal-content">
-            <button type="button" class="close-btn" onclick="closeTrailer(null, true)" aria-label="Fragmanı Kapat" title="Kapat">&times;</button>
+            <button type="button" class="close-btn" data-action="close-trailer" aria-label="Fragmanı Kapat" title="Kapat">&times;</button>
             <button
                 type="button"
                 class="pip-btn"
-                onclick="togglePiP(event)"
+                data-action="toggle-pip"
                 title="Yüzen Oynatıcı (PiP)"
                 aria-label="Yüzen Oynatıcı (PiP)"
                 aria-pressed="false"
@@ -1002,9 +997,9 @@
     </div>
 
     <!-- Rastgele (Surprise Me) Modalı -->
-    <div id="random-modal" class="modal" onclick="closeRandom(event)" role="dialog" aria-modal="true" aria-labelledby="random-modal-title" aria-hidden="true">
+    <div id="random-modal" class="modal" data-backdrop-close="random" role="dialog" aria-modal="true" aria-labelledby="random-modal-title" aria-hidden="true">
         <div class="modal-content glass" style="max-width: 400px; text-align: center; padding: 40px 20px;">
-            <button type="button" class="close-btn" onclick="closeRandom(null, true)" aria-label="Kapat">&times;</button>
+            <button type="button" class="close-btn" data-action="close-random" aria-label="Kapat">&times;</button>
             <h2 id="random-modal-title" style="margin-bottom: 20px; font-size: 2rem;">🎲 Ne İzlesem?</h2>
             <p style="margin-bottom: 20px; color: var(--text-muted);">Bir tür seç, sana rastgele efsane bir film önereyim!</p>
             <select id="randomGenreSelect" class="modern-select" aria-label="Tür Seçin" style="width: 100%; margin-bottom: 20px; font-size: 1.1rem; padding: 15px;">
@@ -1020,13 +1015,13 @@
                 <option value="10749">Romantik</option>
                 <option value="16">Animasyon</option>
             </select>
-            <button type="button" onclick="fetchRandomMovie()" class="btn-buy-ticket" style="width: 100%; justify-content: center; font-size: 1.2rem; padding: 15px;"><i class="fas fa-magic" aria-hidden="true"></i> Bana Öner!</button>
+            <button type="button" data-action="fetch-random-movie" class="btn-buy-ticket" style="width: 100%; justify-content: center; font-size: 1.2rem; padding: 15px;"><i class="fas fa-magic" aria-hidden="true"></i> Bana Öner!</button>
         </div>
     </div>
 
-    <div id="share-list-modal" class="modal" onclick="closeShareListModal(event)" role="dialog" aria-modal="true" aria-labelledby="share-list-modal-title" aria-hidden="true" inert>
+    <div id="share-list-modal" class="modal" data-backdrop-close="share-list" role="dialog" aria-modal="true" aria-labelledby="share-list-modal-title" aria-hidden="true" inert>
         <div class="modal-content glass share-list-modal-content">
-            <button type="button" class="close-btn" onclick="closeShareListModal(null, true)" aria-label="Seçki oluşturucuyu kapat">&times;</button>
+            <button type="button" class="close-btn" data-action="close-share-list-modal" aria-label="Seçki oluşturucuyu kapat">&times;</button>
             <h2 id="share-list-modal-title"><i class="fas fa-list-ul" aria-hidden="true"></i> Paylaşılabilir Seçki Oluştur</h2>
             <div class="share-list-builder-layout">
                 <div class="share-list-builder-main">
@@ -1050,18 +1045,18 @@
                     <div class="share-list-selected-section">
                         <div class="share-list-selected-header">
                             <strong id="share-list-selected-count">Seçilen Yapımlar (0 / 30)</strong>
-                            <button type="button" id="share-list-clear-btn" class="share-list-text-btn" onclick="clearShareListDraft()">Temizle</button>
+                            <button type="button" id="share-list-clear-btn" class="share-list-text-btn" data-action="clear-share-list-draft">Temizle</button>
                         </div>
                         <div id="share-list-selected-items" class="share-list-selected-items"></div>
                     </div>
                     <div class="share-list-footer">
-                        <button type="button" id="share-list-save-btn" class="action-btn shared-list-btn accent" onclick="saveBuiltSharedList()"><i class="fas fa-save" aria-hidden="true"></i> Profilime Kaydet</button>
-                        <button type="button" id="share-list-copy-link-btn" class="action-btn shared-list-btn primary" onclick="copyBuiltSharedListLink()"><i class="fas fa-copy" aria-hidden="true"></i> Linki Kopyala</button>
-                        <button type="button" id="share-list-open-btn" class="action-btn shared-list-btn" onclick="openBuiltSharedList()"><i class="fas fa-external-link-alt" aria-hidden="true"></i> Seçkiyi Aç</button>
+                        <button type="button" id="share-list-save-btn" class="action-btn shared-list-btn accent" data-action="save-built-shared-list"><i class="fas fa-save" aria-hidden="true"></i> Profilime Kaydet</button>
+                        <button type="button" id="share-list-copy-link-btn" class="action-btn shared-list-btn primary" data-action="copy-built-shared-list-link"><i class="fas fa-copy" aria-hidden="true"></i> Linki Kopyala</button>
+                        <button type="button" id="share-list-open-btn" class="action-btn shared-list-btn" data-action="open-built-shared-list"><i class="fas fa-external-link-alt" aria-hidden="true"></i> Seçkiyi Aç</button>
                     </div>
                     <p id="share-list-modal-status" class="shared-list-status" role="status" aria-live="polite" aria-atomic="true"></p>
                 </div>
-                <aside id="share-list-preview" class="share-list-preview" aria-live="polite"></aside>
+                <aside id="share-list-preview" class="share-list-preview" aria-label="Paylaşılan seçki önizlemesi" aria-live="polite"></aside>
             </div>
         </div>
     </div>
@@ -1119,9 +1114,9 @@
         <div id="external-import-poster-preview" class="external-import-poster-preview" role="tooltip" hidden></div>
     </div>
 
-    <div id="profile-sync-modal" class="modal" onclick="closeProfileSyncModal(event)" role="dialog" aria-modal="true" aria-labelledby="profile-sync-modal-title" aria-hidden="true" inert>
+    <div id="profile-sync-modal" class="modal" data-backdrop-close="profile-sync" role="dialog" aria-modal="true" aria-labelledby="profile-sync-modal-title" aria-hidden="true" inert>
         <div class="modal-content glass profile-sync-modal-content">
-            <button type="button" class="close-btn" onclick="closeProfileSyncModal(null, true)" aria-label="Kapat">
+            <button type="button" class="close-btn" data-action="close-profile-sync-modal" aria-label="Kapat">
                 <span aria-hidden="true">&times;</span>
             </button>
             <h2 id="profile-sync-modal-title">Cihazlar Arası Profil Aktarımı</h2>
@@ -1160,11 +1155,11 @@
     </div>
 
     <!-- Detaylar Penceresi (Modal) -->
-    <div id="details-modal" class="modal details-modal-wrapper" onclick="closeDetails(event)" role="dialog" aria-modal="true" aria-labelledby="details-title" aria-hidden="true">
+    <div id="details-modal" class="modal details-modal-wrapper" data-backdrop-close="details" role="dialog" aria-modal="true" aria-labelledby="details-title" aria-hidden="true">
         <div id="ambilight-bg" class="ambilight-bg"></div>
         <div id="video-bg-container" class="video-bg-container" aria-hidden="true" inert></div>
         <div class="details-content glass">
-            <button type="button" class="close-btn" onclick="closeDetails(null, true)" aria-label="Kapat">&times;</button>
+            <button type="button" class="close-btn" data-action="close-details" aria-label="Kapat">&times;</button>
             <div id="details-backdrop" class="details-backdrop"></div>
             <div class="details-body">
                 <div class="details-left">
@@ -1175,7 +1170,7 @@
                 <div class="details-right">
                     <h2 id="details-title">Yapım detayları yükleniyor...</h2>
                     <div id="random-next-container" style="display:none; margin-bottom: 15px;">
-                        <button type="button" id="next-random-btn" onclick="fetchRandomMovie(true)" class="action-btn btn-buy-ticket-card" style="padding: 8px 15px; font-size: 0.9rem; background: var(--accent-color); border:none; border-radius:8px; cursor:pointer; color:white; font-weight:bold; box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3); transition: transform 0.2s;"><i class="fas fa-random" aria-hidden="true"></i> Başka Öner</button>
+                        <button type="button" id="next-random-btn" data-action="fetch-random-movie" data-keep-open="true" class="action-btn btn-buy-ticket-card" style="padding: 8px 15px; font-size: 0.9rem; background: var(--accent-fill); border:none; border-radius:8px; cursor:pointer; color:#ffffff; font-weight:bold; box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3); transition: transform 0.2s;"><i class="fas fa-random" aria-hidden="true"></i> Başka Öner</button>
                     </div>
                     <div id="details-meta" class="details-meta"></div>
                     <p id="details-overview" class="details-overview"></p>
@@ -1200,17 +1195,17 @@
 
 
     <!-- Oyuncu Detayları Penceresi (Modal) -->
-    <div id="actor-modal" class="modal" onclick="closeActor(event)" role="dialog" aria-modal="true" aria-labelledby="actor-name" aria-hidden="true" style="z-index: 10000;">
+    <div id="actor-modal" class="modal" data-backdrop-close="actor" role="dialog" aria-modal="true" aria-labelledby="actor-name" aria-hidden="true" style="z-index: 10000;">
         <div class="modal-content" style="max-width: 800px; padding: 0;">
-            <button type="button" class="close-btn" onclick="closeActor(null, true)" aria-label="Kapat">&times;</button>
+            <button type="button" class="close-btn" data-action="close-actor" aria-label="Kapat">&times;</button>
             <div class="actor-header">
                 <img id="actor-profile-img" src="/assets/placeholder.svg" alt="Oyuncu Profili" style="width: 150px; height: 225px; object-fit: cover; border-radius: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.5);" loading="lazy">
                 <div style="flex:1;">
                     <h2 id="actor-name" style="margin:0 0 10px 0; font-size: 2rem;">Oyuncu Detayları</h2>
-                    <p id="actor-bio" style="font-size: 0.95rem; line-height: 1.5; color: #ccc; max-height: 100px; overflow-y: auto; padding-right: 10px;"></p>
+                    <p id="actor-bio" class="actor-bio-text" tabindex="0" role="region" aria-label="Oyuncu biyografisi" style="font-size: 0.95rem; line-height: 1.5; max-height: 100px; overflow-y: auto; padding-right: 10px;"></p>
                     <div style="margin-top: 15px; display: flex; gap: 10px;">
-                        <span id="actor-bday" style="font-size: 0.9rem; color: #aaa;"><i class="fas fa-birthday-cake" aria-hidden="true"></i> </span>
-                        <span id="actor-place" style="font-size: 0.9rem; color: #aaa;"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> </span>
+                        <span id="actor-bday" class="actor-meta-text" style="font-size: 0.9rem;"><i class="fas fa-birthday-cake" aria-hidden="true"></i> </span>
+                        <span id="actor-place" class="actor-meta-text" style="font-size: 0.9rem;"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> </span>
                     </div>
                 </div>
             </div>
@@ -1225,13 +1220,13 @@
     </div>
 
 
-<div id="advanced-search-panel" class="drawer" style="display:none;">
-    <button type="button" class="close-btn" onclick="toggleAdvancedSearch()" aria-label="Filtreleri Kapat">&times;</button>
-                    <h3 style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Arama & Filtreleme</h3>
+<aside id="advanced-search-panel" class="drawer" role="region" aria-labelledby="advanced-search-title" style="display:none;">
+    <button type="button" class="close-btn" data-action="toggle-advanced-search" aria-label="Filtreleri Kapat">&times;</button>
+                    <h2 id="advanced-search-title" style="text-align:center; margin-bottom: 15px; color: var(--text-muted);">Arama & Filtreleme</h2>
                     <div class="advanced-filters-stack">
                         
                         <!-- Hidden select elements to preserve logic -->
-                        <select id="mediaTypeFilter" style="display:none;" onchange="applyPlatformFilters()" aria-hidden="true" tabindex="-1">
+                        <select id="mediaTypeFilter" style="display:none;" data-change-action="apply-platform-filters" aria-hidden="true" tabindex="-1">
                             <option value="all">Tümü</option>
                             <option value="movie">Sadece Filmler</option>
                             <option value="tv">Sadece Diziler</option>
@@ -1239,23 +1234,23 @@
                         <input type="hidden" id="genreFilter" value="">
 
                         <!-- Premium Media Type Segmented Control -->
-                        <div class="premium-segmented-control">
-                            <button type="button" class="segment-btn active" onclick="setMediaType('all', this)">Tümü</button>
-                            <button type="button" class="segment-btn" onclick="setMediaType('movie', this)">Filmler</button>
-                            <button type="button" class="segment-btn" onclick="setMediaType('tv', this)">Diziler</button>
+                        <div class="premium-segmented-control" role="group" aria-label="İçerik türü filtresi">
+                            <button type="button" class="segment-btn active" aria-pressed="true" data-action="set-media-type" data-media-type="all">Tümü</button>
+                            <button type="button" class="segment-btn" aria-pressed="false" data-action="set-media-type" data-media-type="movie">Filmler</button>
+                            <button type="button" class="segment-btn" aria-pressed="false" data-action="set-media-type" data-media-type="tv">Diziler</button>
                         </div>
                         
                         <!-- Premium Genre Pills (Scrollable horizontally) -->
-                        <div class="premium-genre-pills">
-                            <button type="button" class="genre-pill-btn active" onclick="setGenre('', this)">Hepsi</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('28|12|10759', this)">Aksiyon</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('16', this)">Animasyon</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('35', this)">Komedi</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('18', this)">Dram</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('27', this)">Korku</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('878|10765', this)">Bilim Kurgu</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('53|80', this)">Gerilim</button>
-                            <button type="button" class="genre-pill-btn" onclick="setGenre('10749', this)">Romantik</button>
+                        <div class="premium-genre-pills" role="group" aria-label="Tür filtresi">
+                            <button type="button" class="genre-pill-btn active" aria-pressed="true" data-action="set-genre" data-genre="">Hepsi</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="28|12|10759">Aksiyon</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="16">Animasyon</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="35">Komedi</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="18">Dram</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="27">Korku</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="878|10765">Bilim Kurgu</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="53|80">Gerilim</button>
+                            <button type="button" class="genre-pill-btn" aria-pressed="false" data-action="set-genre" data-genre="10749">Romantik</button>
                         </div>
 
                         <!-- Premium Secondary Filters (Year, Rating, Sort) -->
@@ -1265,19 +1260,19 @@
                                 <input type="text" id="yearFromInput" class="custom-year-input" inputmode="numeric" maxlength="4" placeholder="Başlangıç" aria-label="Başlangıç veya tek yıl">
                                 <span class="custom-year-sep" aria-hidden="true">-</span>
                                 <input type="text" id="yearToInput" class="custom-year-input" inputmode="numeric" maxlength="4" placeholder="Bitiş" aria-label="Bitiş yılı (isteğe bağlı)">
-                                <button type="button" id="yearRangeApplyBtn" class="custom-year-apply-btn" onclick="applyCustomYearFilterFromInputs()">Uygula</button>
-                                <button type="button" id="yearRangeClearBtn" class="custom-year-clear-btn" onclick="applyCustomYearFilter('', '')" aria-label="Yıl filtresini temizle" hidden>&times;</button>
+                                <button type="button" id="yearRangeApplyBtn" class="custom-year-apply-btn" data-action="apply-custom-year-filter">Uygula</button>
+                                <button type="button" id="yearRangeClearBtn" class="custom-year-clear-btn" data-action="clear-custom-year-filter" aria-label="Yıl filtresini temizle" hidden>&times;</button>
                                 <div id="yearFilterError" class="custom-year-error" role="alert" hidden></div>
                             </div>
                             
-                            <select id="ratingFilter" class="premium-dropdown" onchange="applyPlatformFilters()" aria-label="Puan Filtresi">
+                            <select id="ratingFilter" class="premium-dropdown" data-change-action="apply-platform-filters" aria-label="Puan Filtresi">
                                 <option value="0">Tüm Puanlar</option>
                                 <option value="8">IMDb 8.0+</option>
                                 <option value="7">IMDb 7.0+</option>
                                 <option value="6">IMDb 6.0+</option>
                             </select>
                             
-                            <select id="providerFilter" class="premium-dropdown" style="display:none;" onchange="applyPlatformFilters()" aria-label="Platform Filtresi">
+                            <select id="providerFilter" class="premium-dropdown" style="display:none;" data-change-action="apply-platform-filters" aria-label="Platform Filtresi">
                                 <option value="0">Tüm Platformlar</option>
                                 <option value="8">Netflix</option>
                                 <option value="119">Amazon Prime</option>
@@ -1292,7 +1287,7 @@
                             </select>
                             
                             
-                            <select id="runtimeFilter" class="premium-dropdown" onchange="applyPlatformFilters()" aria-label="Süre Filtresi">
+                            <select id="runtimeFilter" class="premium-dropdown" data-change-action="apply-platform-filters" aria-label="Süre Filtresi">
                                 <option value="">Tüm Süreler</option>
                                 <option value="90">90 Dk Altı (Kısa)</option>
                                 <option value="120">90 - 105 Dk (Orta)</option>
@@ -1302,7 +1297,7 @@
                             
                             
     
-                            <select id="sortByFilter" class="premium-dropdown" onchange="applyPlatformFilters()" aria-label="Sıralama Filtresi">
+                            <select id="sortByFilter" class="premium-dropdown" data-change-action="apply-platform-filters" aria-label="Sıralama Filtresi">
                                 <option value="popularity.desc">En Popüler</option>
                                 <option value="vote_average.desc">En Yüksek Puanlılar</option>
                                 <option value="vote_count.desc">En Çok Oy Alanlar</option>
@@ -1311,9 +1306,9 @@
                                 <option value="order.asc" hidden disabled>Başrole Göre</option>
                             </select>
                         </div>
-                        <button type="button" id="drawer-clear-filters-btn" class="clear-all-filters-btn" onclick="resetAllPlatformFilters()" hidden><i class="fas fa-undo-alt" aria-hidden="true"></i> Filtreleri Temizle</button>
+                        <button type="button" id="drawer-clear-filters-btn" class="clear-all-filters-btn" data-action="reset-all-platform-filters" hidden><i class="fas fa-undo-alt" aria-hidden="true"></i> Filtreleri Temizle</button>
                     </div>
-</div>
+</aside>
     <div id="a11y-live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Kendi JS dosyamız -->
@@ -1324,19 +1319,10 @@
     <script src="/js/runtime/router.js?v=13" defer></script>
     <script src="/js/runtime/shared-ui.js?v=20" defer></script>
     <script src="/js/runtime/providers.js?v=10" defer></script>
-    <script src="/js/runtime/platform.js?v=16" defer></script>
+    <script src="/js/runtime/platform.js?v=17" defer></script>
     <script src="/js/runtime/search.js?v=8" defer></script>
     <script src="/js/runtime/home.js?v=16" defer></script>
     <script src="/app.js?v=84" defer></script>
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/service-worker.js')
-                    .then(reg => console.log('Service Worker registered'))
-                    .catch(err => console.log('Service Worker error', err));
-            });
-        }
-    </script>
 
 </body>
 </html>
